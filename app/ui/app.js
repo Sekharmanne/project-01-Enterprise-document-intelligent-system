@@ -289,18 +289,12 @@ for (const tab of workspaceTabs) {
   });
 }
 const chatFiles = $('chat-files');
-chatFiles.addEventListener('change', () => {
-  const count = chatFiles.files.length;
-  show('session-status', count ? `${count} file${count === 1 ? '' : 's'} selected. Click Upload Documents to index.` : 'Choose files to upload.');
-});
-$('upload-btn').addEventListener('click', async () => {
+$('upload-btn').addEventListener('click', () => chatFiles.click());
+chatFiles.addEventListener('change', async () => {
   const files = Array.from(chatFiles.files);
-  if (!files.length) {
-    chatFiles.click();
-    return;
-  }
+  if (!files.length) return;
+  chatFiles.value = '';
   setIndexBusy(true);
-  chatFiles.disabled = true;
   processing('upload-btn', true);
   show('session-status', 'Uploading and indexing your documents…');
   try {
@@ -315,12 +309,10 @@ $('upload-btn').addEventListener('click', async () => {
     files.forEach(file => body.append('files', file));
     const started = await request(`/api/sessions/${sessionId}/documents`, { method: 'POST', body });
     const result = started.job_id ? (await waitForJob(started.job_id)).result : started;
-    chatFiles.value = '';
     await refreshActiveKnowledgeBase();
     show('session-status', `Uploaded and indexed ${result.added_documents} documents / ${result.added_chunks} chunks.`);
   } catch (e) { showIndexError(e); }
   finally {
-    chatFiles.disabled = false;
     processing('upload-btn', false);
     setIndexBusy(false);
   }
