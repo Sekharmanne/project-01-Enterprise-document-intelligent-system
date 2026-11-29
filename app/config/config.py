@@ -21,7 +21,7 @@ class Settings:
     jwt_audience: str = "edis-api"
     storage_dir: Path | None = None
     dataset_dir: Path = Path(__file__).resolve().parents[2] / "documents"
-    output_dir: Path = Path(__file__).resolve().parents[2] / "output"
+    output_dir: Path = Path(__file__).resolve().parents[2] / "documents"
     llm_provider: str = "groq"
     chat_llm_provider: str | None = None
     embedding_provider: str = "huggingface"
