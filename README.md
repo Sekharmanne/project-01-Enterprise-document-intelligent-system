@@ -6,7 +6,7 @@
 - General AI chat and conversational chat with one or more uploaded documents.
 - Supports PDF, DOCX, and TXT files, drag-and-drop upload, multiple-file upload, and the predefined server dataset.
 - Lets users create and switch between named knowledge bases; the Document Library lists indexed files and supports individual deletion.
-- Reuses previously indexed datasets and provides Chat History to reopen conversations and continue contextual follow-ups.
+- Reopens existing knowledge bases and provides Chat History to continue contextual follow-ups.
 - Streams chat replies as they are generated. Citations show source filenames, page numbers, and evidence excerpts; preview a cited page's extracted text with the matching excerpt highlighted when available.
 - Supports **New Chat**, no-evidence responses, and user-specific isolation.
 
@@ -180,7 +180,7 @@ Each publisher branch downloads source files into the `raw/` prefix and writes v
 
 | Layer | Status | What EDIS Includes |
 | --- | --- | --- |
-| UI Layer | ✅ | HTML, CSS, and JavaScript. Login, signup, and workspace UI. |
+| UI Layer | ✅ | HTML, CSS, and JavaScript. Login, signup, and workspace UI with a collapsible, draggable-width sidebar. |
 | API Layer | ✅ | FastAPI endpoints for upload, chat, analysis, comparison, review, and health checks. |
 | AI Layer | ✅ | LangChain and LangGraph workflows. OpenAI is the default provider for chat, analysis, and comparison. Groq and Gemini can be selected through `.env`. |
 | Data Layer | ✅ | Chroma vector index, SQLite for accounts, and local JSON storage for chat history and review decisions. |
@@ -206,11 +206,13 @@ Each publisher branch downloads source files into the `raw/` prefix and writes v
 
 ## Agentic RAG Architecture
 
-EDIS routes each message to General Chat or the document workflow. Uploading files or selecting **Load Dataset** creates the searchable knowledge base.
+EDIS routes each message to General Chat or the document workflow. **Load Dataset** lists files from the server folder. Enter a knowledge base name and choose **Create** to index those files in a new knowledge base.
 
 ```mermaid
 flowchart TD
-    Upload["Upload Documents or Load Dataset"] --> Index["Parse, chunk, and embed documents"]
+    Upload["Upload Documents"] --> Index["Parse, chunk, and embed documents"]
+    Dataset["Load Dataset and review files"] --> Create["Name the knowledge base and choose Create"]
+    Create --> Index
     Index --> Chroma[("Session-scoped Chroma index")]
 
     Ask["User question and conversation history"] --> Route{"Does the question need documents?"}
@@ -332,7 +334,7 @@ $env:LANGSMITH_TRACING_V2 = "false"
 
 | Scope | Default |
 | --- | --- |
-| Chat, upload, dataset load, analysis, and comparison | 30 requests per minute and 100 per UTC day for each account |
+| Chat, upload, dataset indexing, analysis, and comparison | 30 requests per minute and 100 per UTC day for each account |
 | Signup and login | 10 attempts per minute per client IP |
 | Analysis input | 15 MiB, 150 PDF pages, and 500,000 extracted characters per file |
 | Comparison input | 15 MiB, 100 PDF pages, and 500,000 extracted characters per file |
@@ -340,7 +342,7 @@ $env:LANGSMITH_TRACING_V2 = "false"
 | Document chat retrieval | Minimum cosine similarity of `0.35`, with survivors reranked by similarity and query-term coverage |
 | Model options | Temperature `0`, a 30-second timeout, and one SDK retry per model |
 
-Override the defaults using [.env.example](.env.example). The workspace queues dataset loads, larger uploads, analyses, comparisons, and revisions. Direct Analysis and Compare API clients can submit `background=true` as a form field. A queued response returns `202 Accepted` with a `job_id` and a `Location` header. Poll `GET /api/jobs/{job_id}` with the same account to read the result and review ID. Job status lives in the serving process for up to 30 minutes after completion. Keep one app worker for this queue. Completed reports and quotas use persistent storage.
+Override the defaults using [.env.example](.env.example). The workspace queues dataset knowledge base creation, larger uploads, analyses, comparisons, and revisions. Direct Analysis and Compare API clients can submit `background=true` as a form field. A queued response returns `202 Accepted` with a `job_id` and a `Location` header. Poll `GET /api/jobs/{job_id}` with the same account to read the result and review ID. Job status lives in the serving process for up to 30 minutes after completion. Keep one app worker for this queue. Completed reports and quotas use persistent storage.
 
 Parsed copies live under each session's `parsed/` directory. Deleting a session removes its parsed copies, source uploads, and index.
 

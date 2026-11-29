@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=workspace-accordions-1" />
+  <link rel="stylesheet" href="/static/styles.css?v=sidebar-resize-1" />
 </head>
 <body class="workspace-app">
   <header class="app-header">
@@ -77,16 +77,6 @@
                         </select>
                       </label>
 
-                      <div class="knowledge-base-controls">
-                        <div class="knowledge-base-create">
-                          <label class="visually-hidden" for="knowledge-base-name">New knowledge base name</label>
-                          <input id="knowledge-base-name" type="text" maxlength="80" placeholder="Name a knowledge base" />
-                          <button id="knowledge-base-create" class="button button-small button-secondary" type="button">Create</button>
-                        </div>
-                        <button id="knowledge-base-delete" class="button button-small button-danger" type="button" disabled>Delete knowledge base</button>
-                        <p id="knowledge-base-status" class="session-status" role="status"></p>
-                      </div>
-
                       <label class="upload-zone compact" for="chat-files">
                         <span class="upload-icon">
                           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 14v5h14v-5"/></svg>
@@ -107,9 +97,25 @@
                         </button>
                       </div>
 
+                      <div id="dataset-selection" class="dataset-note" hidden>
+                        <details>
+                          <summary id="dataset-file-count"></summary>
+                          <ul id="dataset-file-list"></ul>
+                        </details>
+                        <button id="dataset-clear" class="button button-small button-secondary" type="button">Clear</button>
+                      </div>
                       <div class="dataset-note">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5M12 8h.01"/></svg>
                         <span>Server dataset files come from <code>documents/</code>.</span>
+                      </div>
+                      <div class="knowledge-base-controls">
+                        <div class="knowledge-base-create">
+                          <label class="visually-hidden" for="knowledge-base-name">New knowledge base name</label>
+                          <input id="knowledge-base-name" type="text" maxlength="80" placeholder="Name a knowledge base" />
+                          <button id="knowledge-base-create" class="button button-small button-secondary" type="button">Create</button>
+                        </div>
+                        <button id="knowledge-base-delete" class="button button-small button-danger" type="button" disabled>Delete knowledge base</button>
+                        <p id="knowledge-base-status" class="session-status" role="status"></p>
                       </div>
                       <p id="session-status" class="session-status" aria-live="polite">No knowledge base created yet.</p>
                     </div>
@@ -140,6 +146,7 @@
             </div>
           </aside>
 
+          <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-label="Resize navigation sidebar" aria-orientation="vertical" aria-valuemin="256" aria-valuemax="480" aria-valuenow="304" tabindex="0" title="Drag to resize; use arrow keys to adjust"></div>
           <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="Close navigation sidebar" tabindex="-1" hidden></button>
 
           <div class="workspace-main">
@@ -275,6 +282,6 @@
     <span id="processing-message"></span>
   </div>
 
-  <script src="/static/app.js?v=workspace-accordions-1"></script>
+  <script src="/static/app.js?v=sidebar-resize-2"></script>
 </body>
 </html>

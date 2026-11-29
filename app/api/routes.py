@@ -138,6 +138,27 @@ def saved_dataset_session(user: User, portal: Portal, response: Response) -> dic
     return {"session": portal.saved_dataset_session(user)}
 
 
+@router.get("/dataset/files")
+def dataset_files(user: User, portal: Portal, response: Response) -> dict:
+    """List dataset files without parsing or indexing them."""
+    response.headers["Cache-Control"] = "no-store"
+    return {"files": [path.relative_to(portal.settings.dataset_dir).as_posix()
+                      for path in portal.document_ingestion.dataset_files()]}
+
+
+@router.post("/dataset/knowledge-bases", status_code=202)
+def create_dataset_knowledge_base(
+    user: MeteredUser, portal: Portal, name: Annotated[str, Query(max_length=80)],
+) -> Response:
+    """Queue creation and indexing of a named knowledge base from the dataset."""
+    name = name.strip()
+    if not name:
+        raise HTTPException(422, "Enter a name for the knowledge base.")
+    return submit_job(portal, user, 0, "create_dataset_knowledge_base", "Dataset knowledge base creation", lambda: {
+        "result": portal.create_dataset_knowledge_base(user, name),
+    })
+
+
 @router.get("/sessions")
 def list_sessions(user: User, portal: Portal, response: Response) -> dict:
     """Lists sessions."""

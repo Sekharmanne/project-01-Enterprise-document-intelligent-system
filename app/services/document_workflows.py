@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from fastapi import HTTPException
+from structlog import get_logger
 
 from app.config.config import Settings
 from app.ai_module.schemas import AskRequest, ChatResponse, CompareResponse, DocumentAnalysis, DocumentWorkflow
@@ -17,6 +18,7 @@ from app.ai_module.document_analysis import DocumentAnalysisService
 from app.ai_module.document_ingestion import DocumentIngestionService, ParsedDocument, parse_bytes
 from app.ai_module.document_ingestion import make_embedder
 from app.utils.model_provider import ModelProvider
+from app.utils.custom_logger import LOGGER_NAME
 from app.ai_module.retrieval import IndexService
 from app.services.document_result_cache import DocumentResultCache
 from app.services.background_jobs import BackgroundJobs
@@ -25,6 +27,8 @@ from app.services.request_limits import RequestLimits
 from app.services.result_reviews import ResultReviewStore
 from app.services.conversations import ConversationService
 from app.services.session_storage import SessionManifest, SessionStorage, StoredMessage
+
+logger = get_logger(LOGGER_NAME)
 
 
 def _document_result_key(
@@ -112,6 +116,20 @@ class PortalService:
             processed_files=len(documents),
             skipped_files=skipped,
         )
+
+    def create_dataset_knowledge_base(self, user: str, name: str) -> dict:
+        """Create a named knowledge base and remove it if dataset indexing fails."""
+        sid = self.create_session(user, name)["session_id"]
+        try:
+            result = self.ingest_dataset(sid, user)
+        except Exception:
+            try:
+                self.index.delete_session(sid, user)
+            except Exception as error:
+                logger.warning("failed_dataset_cleanup", session_id=sid, error_type=type(error).__name__)
+                self.warehouse.delete(sid, user)
+            raise
+        return dict(result, session_id=sid)
 
     def saved_dataset_session(self, user: str) -> dict | None:
         """Finds the user's existing indexed server-dataset session."""

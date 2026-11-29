@@ -1,5 +1,6 @@
 let activeSession = null;
 let knowledgeBases = [];
+let datasetSelected = false;
 let token = ""; // Intentionally only in JS memory; not localStorage.
 let sessionKey = 'edis.activeSession';
 let accountEnabled = false;
@@ -102,10 +103,95 @@ if ($('token-save')) {
 }
 const workspaceTabs = [...document.querySelectorAll('.tab')];
 const workspaceShell = document.querySelector('.app-shell');
+const workspaceLayout = document.querySelector('.workspace-layout');
 const workspaceSidebar = $('workspace-sidebar');
 const sidebarToggle = $('workspace-sidebar-toggle');
 const sidebarBackdrop = $('sidebar-backdrop');
+const sidebarResizer = $('sidebar-resizer');
 const mobileSidebarQuery = window.matchMedia('(max-width: 760px)');
+const sidebarWidthStorageKey = 'edis.workspace.sidebarWidth';
+const minimumSidebarWidth = 256;
+const maximumSidebarWidth = 480;
+const minimumMainWidth = 320;
+
+function sidebarWidthLimit() {
+  return Math.max(
+    minimumSidebarWidth,
+    Math.min(
+      maximumSidebarWidth,
+      workspaceLayout.clientWidth - minimumMainWidth - sidebarResizer.offsetWidth,
+    ),
+  );
+}
+function setSidebarWidth(width, persist = false) {
+  const maximum = sidebarWidthLimit();
+  const bounded = Math.round(Math.min(maximum, Math.max(minimumSidebarWidth, width)));
+  workspaceLayout.style.setProperty('--sidebar-width', `${bounded}px`);
+  sidebarResizer.setAttribute('aria-valuemax', String(maximum));
+  sidebarResizer.setAttribute('aria-valuenow', String(bounded));
+  if (persist) {
+    try {
+      window.localStorage.setItem(sidebarWidthStorageKey, String(bounded));
+    } catch (error) {
+      console.warn('Could not save sidebar width preference.', error);
+    }
+  }
+  return bounded;
+}
+function savedSidebarWidth() {
+  try {
+    const width = Number(window.localStorage.getItem(sidebarWidthStorageKey));
+    return Number.isFinite(width) && width > 0 ? width : 304;
+  } catch (error) {
+    console.warn('Could not read sidebar width preference.', error);
+    return 304;
+  }
+}
+function resizeSidebarFromPointer(clientX) {
+  const layoutLeft = workspaceLayout.getBoundingClientRect().left;
+  setSidebarWidth(clientX - layoutLeft - sidebarResizer.offsetWidth / 2);
+}
+setSidebarWidth(savedSidebarWidth());
+let sidebarResizePointer = null;
+sidebarResizer.addEventListener('pointerdown', event => {
+  if (mobileSidebarQuery.matches || workspaceShell.classList.contains('sidebar-collapsed') || event.button !== 0) return;
+  event.preventDefault();
+  sidebarResizePointer = event.pointerId;
+  workspaceLayout.classList.add('is-resizing');
+  sidebarResizer.focus();
+  sidebarResizer.setPointerCapture(event.pointerId);
+  resizeSidebarFromPointer(event.clientX);
+});
+sidebarResizer.addEventListener('pointermove', event => {
+  if (event.pointerId === sidebarResizePointer) resizeSidebarFromPointer(event.clientX);
+});
+function finishSidebarResize(event) {
+  if (event.pointerId !== sidebarResizePointer) return;
+  setSidebarWidth(workspaceSidebar.getBoundingClientRect().width, true);
+  workspaceLayout.classList.remove('is-resizing');
+  if (sidebarResizer.hasPointerCapture(event.pointerId)) sidebarResizer.releasePointerCapture(event.pointerId);
+  sidebarResizePointer = null;
+}
+sidebarResizer.addEventListener('pointerup', finishSidebarResize);
+sidebarResizer.addEventListener('pointercancel', finishSidebarResize);
+sidebarResizer.addEventListener('lostpointercapture', finishSidebarResize);
+sidebarResizer.addEventListener('keydown', event => {
+  if (mobileSidebarQuery.matches || workspaceShell.classList.contains('sidebar-collapsed')) return;
+  let width = workspaceSidebar.getBoundingClientRect().width;
+  if (event.key === 'ArrowLeft') width -= 16;
+  else if (event.key === 'ArrowRight') width += 16;
+  else if (event.key === 'Home') width = minimumSidebarWidth;
+  else if (event.key === 'End') width = sidebarWidthLimit();
+  else return;
+  event.preventDefault();
+  setSidebarWidth(width, true);
+});
+window.addEventListener('resize', () => {
+  if (!mobileSidebarQuery.matches && !workspaceShell.classList.contains('sidebar-collapsed')) {
+    const currentWidth = Number.parseFloat(workspaceLayout.style.getPropertyValue('--sidebar-width'));
+    setSidebarWidth(Number.isFinite(currentWidth) ? currentWidth : savedSidebarWidth());
+  }
+});
 function setSidebarCollapsed(collapsed) {
   workspaceShell.classList.toggle('sidebar-collapsed', collapsed);
   sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
@@ -132,7 +218,10 @@ document.addEventListener('keydown', event => {
     setSidebarCollapsed(true);
   }
 });
-const syncSidebarMode = event => setSidebarCollapsed(event.matches);
+const syncSidebarMode = event => {
+  setSidebarCollapsed(event.matches);
+  if (!event.matches) setSidebarWidth(savedSidebarWidth());
+};
 if (mobileSidebarQuery.addEventListener) mobileSidebarQuery.addEventListener('change', syncSidebarMode);
 else mobileSidebarQuery.addListener(syncSidebarMode);
 function readSidebarPreference(key) {
@@ -223,29 +312,35 @@ $('upload-btn').addEventListener('click', async () => {
   finally { processing('upload-btn', false); setIndexBusy(false); }
 });
 $('dataset-btn').addEventListener('click', async () => {
-  setIndexBusy(true);
+  setSourceButtons(true);
+  busy('knowledge-base-create', true);
   processing('dataset-btn', true);
-  show('session-status', 'Checking for a saved dataset index…');
+  show('knowledge-base-status', 'Reading the dataset folder…');
   try {
-    let sessionId = activeSession;
-    if (!sessionId) {
-      const { session: saved } = await request('/api/dataset/session');
-      if (saved) {
-        showRestoredSession(saved);
-        return;
-      }
-      const created = await createKnowledgeBaseRecord('Server dataset');
-      sessionId = created.session_id;
-      activateSession(sessionId, [], created.documents);
-    }
-    show('session-status', 'Loading and indexing the server dataset…');
-    const started = await request(`/api/sessions/${sessionId}/dataset`, { method: 'POST' });
-    const result = started.job_id ? (await waitForJob(started.job_id)).result : started;
-    await refreshActiveKnowledgeBase();
-    const skipped = result.skipped_files.length ? ` ${result.skipped_files.length} files skipped.` : '';
-    show('session-status', `Dataset ready: ${result.added_documents} documents / ${result.added_chunks} chunks indexed.${skipped}`);
-  } catch (e) { showIndexError(e); }
-  finally { processing('dataset-btn', false); setIndexBusy(false); }
+    const { files } = await request('/api/dataset/files');
+    datasetSelected = true;
+    $('dataset-selection').hidden = false;
+    show('dataset-file-count', `${files.length} dataset file${files.length === 1 ? '' : 's'} selected`);
+    $('dataset-file-list').replaceChildren(...files.map(file => resultNode('li', null, file)));
+    show('knowledge-base-status', 'Enter a name and choose Create to index the selected files.');
+    $('knowledge-base-name').focus();
+  } catch (error) {
+    clearDatasetSelection();
+    show('knowledge-base-status', `Could not load dataset: ${error.message}`);
+  } finally {
+    processing('dataset-btn', false);
+    busy('knowledge-base-create', false);
+    setSourceButtons(false);
+  }
+});
+function clearDatasetSelection() {
+  datasetSelected = false;
+  $('dataset-selection').hidden = true;
+  $('dataset-file-list').replaceChildren();
+}
+$('dataset-clear').addEventListener('click', () => {
+  clearDatasetSelection();
+  show('knowledge-base-status', 'Dataset selection cleared.');
 });
 function setIndexBusy(state) {
   setSourceButtons(state);
@@ -416,17 +511,37 @@ $('knowledge-base-create').addEventListener('click', async () => {
     show('knowledge-base-status', 'Enter a name for the knowledge base.');
     return;
   }
-  busy('knowledge-base-create', true);
+  const useDataset = datasetSelected;
+  processing('knowledge-base-create', true, useDataset ? 'Creating and indexing knowledge base' : 'Creating knowledge base');
+  busy('knowledge-base-name', true);
+  busy('dataset-clear', true);
+  setSourceButtons(true);
   show('knowledge-base-status', 'Creating knowledge base…');
   try {
-    const created = await createKnowledgeBaseRecord(name);
-    activateSession(created.session_id, [], created.documents);
+    if (useDataset) {
+      const query = new URLSearchParams({ name });
+      const { job_id: jobId } = await request(`/api/dataset/knowledge-bases?${query}`, { method: 'POST' });
+      show('knowledge-base-status', 'Indexing selected dataset files…');
+      const { result } = await waitForJob(jobId);
+      const session = await request(`/api/sessions/${result.session_id}`);
+      await loadKnowledgeBases(session.session_id);
+      showRestoredSession(session);
+      clearDatasetSelection();
+      const skipped = result.skipped_files.length;
+      show('knowledge-base-status', `${name} is ready. ${result.added_documents} indexed${skipped ? `, ${skipped} skipped` : ''}.`);
+    } else {
+      const created = await createKnowledgeBaseRecord(name);
+      activateSession(created.session_id, [], created.documents);
+      show('knowledge-base-status', `${name} is ready.`);
+    }
     $('knowledge-base-name').value = '';
-    show('knowledge-base-status', `${name} is ready.`);
   } catch (error) {
     show('knowledge-base-status', `Could not create knowledge base: ${error.message}`);
   } finally {
-    busy('knowledge-base-create', false);
+    processing('knowledge-base-create', false);
+    busy('knowledge-base-name', false);
+    busy('dataset-clear', false);
+    setSourceButtons(false);
   }
 });
 $('knowledge-base-name').addEventListener('keydown', event => {
@@ -514,15 +629,11 @@ async function restoreSession() {
     if (sessionId) {
       try { sessionStorage.removeItem(sessionKey); } catch {}
     }
-    const { session } = await request('/api/dataset/session');
-    if (session) showRestoredSession(session);
-    else {
-      activeSession = null;
-      $('knowledge-base-select').value = '';
-      $('knowledge-base-delete').disabled = true;
-      renderDocumentLibrary();
-      await restoreGeneralChat();
-    }
+    activeSession = null;
+    $('knowledge-base-select').value = '';
+    $('knowledge-base-delete').disabled = true;
+    renderDocumentLibrary();
+    await restoreGeneralChat();
   } catch (error) {
     chatStatus(`Could not restore your session: ${error.message}`, true);
   } finally {

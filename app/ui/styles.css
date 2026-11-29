@@ -169,8 +169,12 @@ code { color: #b9ceff; font-family: ui-monospace, SFMono-Regular, Consolas, mono
 .active-knowledge-base { display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .68rem; }
 .active-knowledge-base select { min-width: 11rem; max-width: 19rem; min-height: 2.2rem; padding: .4rem 2rem .4rem .65rem; color: var(--text); border: 1px solid var(--line-strong); border-radius: .65rem; background: var(--bg-soft); font: inherit; }
 .mode-pill { padding: .28rem .65rem; border: 1px solid rgba(112, 143, 222, .22); border-radius: 2rem; color: #a9bfff; background: rgba(78, 124, 255, .08); font-size: .65rem; font-weight: 600; }
-.workspace-layout { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(16rem, 19rem) minmax(0, 1fr); align-items: stretch; overflow: hidden; transition: grid-template-columns .24s ease; }
+.workspace-layout { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(16rem, var(--sidebar-width, 19rem)) 8px minmax(0, 1fr); align-items: stretch; overflow: hidden; transition: grid-template-columns .24s ease; }
+.workspace-layout.is-resizing { cursor: col-resize; user-select: none; transition: none; }
 .workspace-sidebar { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; border-right: 1px solid var(--line); background: rgba(7, 13, 29, .5); transition: transform .22s ease, opacity .18s ease, visibility .22s linear; }
+.sidebar-resizer { position: relative; z-index: 2; min-width: 0; cursor: col-resize; touch-action: none; outline: none; }
+.sidebar-resizer::before { position: absolute; top: 50%; left: 50%; width: 2px; height: 2.5rem; border-radius: 2px; background: var(--line-strong); content: ""; transform: translate(-50%, -50%); transition: height .16s ease, background .16s ease, box-shadow .16s ease; }
+.sidebar-resizer:hover::before, .sidebar-resizer:focus-visible::before, .workspace-layout.is-resizing .sidebar-resizer::before { height: 3.5rem; background: var(--blue-bright); box-shadow: 0 0 12px rgba(107, 148, 255, .45); }
 .sidebar-backdrop { display: none; }
 .tool-tabs { display: grid; gap: .3rem; padding: .9rem; border-bottom: 1px solid var(--line); }
 .tab { width: 100%; min-height: 2.7rem; display: inline-flex; align-items: center; gap: .6rem; padding: .65rem .75rem; color: var(--muted); border: 1px solid transparent; border-radius: .7rem; background: transparent; text-align: left; cursor: pointer; font-weight: 600; font-size: .76rem; }
@@ -246,6 +250,9 @@ code { color: #b9ceff; font-family: ui-monospace, SFMono-Regular, Consolas, mono
 .dataset-note { display: flex; align-items: flex-start; gap: .55rem; margin-top: .85rem; padding: .68rem .75rem; border-left: 2px solid var(--blue); border-radius: 0 .55rem .55rem 0; background: rgba(78, 124, 255, .06); color: #8493ac; font-size: .68rem; }
 .dataset-note svg { width: .9rem; height: .9rem; flex-shrink: 0; margin-top: .08rem; color: #779cff; }
 .dataset-note strong { color: #b9c9e8; }
+#dataset-selection[hidden] { display: none; }
+#dataset-selection details { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+#dataset-selection ul { margin: .4rem 0 0; padding-inline-start: 1rem; }
 .session-status { min-height: 1.25rem; margin-top: .8rem; color: #91a6ca; font-size: .72rem; overflow-wrap: anywhere; }
 .knowledge-base-controls { display: grid; gap: .55rem; margin-top: 1rem; }
 .knowledge-base-create input { width: 100%; min-width: 0; min-height: 2.45rem; padding: .5rem .65rem; border: 1px solid var(--line-strong); border-radius: .65rem; color: var(--text); background: var(--bg-soft); font: inherit; font-size: .78rem; }
@@ -420,8 +427,9 @@ textarea::placeholder { color: #657590; }
 }
 
 @media (min-width: 761px) {
-  .app-shell.sidebar-collapsed .workspace-layout { grid-template-columns: minmax(0, 0fr) minmax(0, 1fr); }
+  .app-shell.sidebar-collapsed .workspace-layout { grid-template-columns: minmax(0, 0fr) 0 minmax(0, 1fr); }
   .app-shell.sidebar-collapsed .workspace-sidebar { overflow: hidden; border-right: 0; opacity: 0; visibility: hidden; pointer-events: none; }
+  .app-shell.sidebar-collapsed .sidebar-resizer { visibility: hidden; pointer-events: none; }
 }
 
 @media (max-width: 760px) {
@@ -430,6 +438,7 @@ textarea::placeholder { color: #657590; }
   .app-header-context, .app-header-link, .app-header-home, .app-header-actions .mode-pill, .brand-copy small { display: none; }
   .app-header-actions .button { min-height: 2.25rem; padding-inline: .65rem; }
   .workspace-layout { display: block; }
+  .sidebar-resizer { display: none; }
   .workspace-sidebar { position: absolute; z-index: 60; top: 0; bottom: 0; left: 0; width: min(21rem, 88vw); max-width: calc(100vw - 3rem); border-right: 1px solid var(--line-strong); background: #0a1224; box-shadow: 1rem 0 2.5rem rgba(0, 0, 0, .35); transform: translateX(-105%); opacity: 0; visibility: hidden; }
   .app-shell:not(.sidebar-collapsed) .workspace-sidebar { transform: translateX(0); opacity: 1; visibility: visible; }
   .app-shell.sidebar-collapsed .workspace-sidebar { display: flex; transform: translateX(-105%); opacity: 0; visibility: hidden; pointer-events: none; }

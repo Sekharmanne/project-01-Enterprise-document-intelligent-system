@@ -219,6 +219,46 @@ def test_signin_attempt_limit_applies_per_client(build_app, monkeypatch):
         assert limited.status_code == 429 and limited.headers["retry-after"] == "60"
 
 
+def test_preview_dataset_only_indexes_after_named_creation(build_app, tmp_path, monkeypatch):
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    (dataset / "policy.txt").write_text("Account policy for dataset indexing.", encoding="utf-8")
+    app = build_app(dataset_dir=dataset)
+    portal = app.state.portal
+    embeddings = Mock()
+    embeddings.embed_documents.side_effect = lambda texts: [[1.0, 0.0] for _ in texts]
+    monkeypatch.setattr(portal.index, "embedder", embeddings)
+
+    with TestClient(app) as client:
+        assert client.get("/api/dataset/files").status_code == 401
+        assert signup(client, "alice").status_code == 204
+        before = client.post("/api/sessions", params={"name": "Existing"}).json()
+
+        assert client.get("/api/dataset/files").json() == {"files": ["policy.txt"]}
+        assert client.get("/api/sessions").json() == {"sessions": [before]}
+        assert not (tmp_path / "chroma").exists()
+        embeddings.embed_documents.assert_not_called()
+        assert client.post("/api/dataset/knowledge-bases", params={"name": " "}).status_code == 422
+
+        queued = client.post("/api/dataset/knowledge-bases", params={"name": "Policies"})
+        assert queued.status_code == 202
+        location = queued.headers["Location"]
+        job = client.get(location).json()
+        deadline = monotonic() + 5
+        while job["status"] in {"queued", "running"} and monotonic() < deadline:
+            sleep(0.01)
+            job = client.get(location).json()
+
+        assert job["status"] == "succeeded", job
+        sid = job["result"]["session_id"]
+        assert sid != before["session_id"]
+        session = client.get(f"/api/sessions/{sid}").json()
+        assert session["name"] == "Policies"
+        assert [doc["name"] for doc in session["documents"]] == ["policy.txt"]
+        assert client.get(f"/api/sessions/{before['session_id']}").json()["documents"] == []
+        embeddings.embed_documents.assert_called_once()
+
+
 def test_background_analysis_is_owned_and_limited_per_user(build_app, monkeypatch):
     app = build_app(max_background_jobs_per_user=1)
     started, release = Event(), Event()
