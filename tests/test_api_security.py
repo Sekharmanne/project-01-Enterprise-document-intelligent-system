@@ -37,6 +37,45 @@ def signup(client, username):
     return client.post("/api/auth/signup", data={"username": username, "password": PASSWORD, "name": username.title()})
 
 
+@pytest.mark.parametrize("document_chat", [False, True])
+def test_chat_rename_and_delete_stay_within_the_owned_history(build_app, monkeypatch, document_chat):
+    app = build_app()
+    portal = app.state.portal
+    monkeypatch.setattr(portal.document_chat, "general_reply", lambda *args, **kwargs: "Reply")
+    conversation_id, other_id = "a" * 32, "b" * 32
+    with TestClient(app) as alice, TestClient(app) as bob:
+        assert signup(alice, "alice").status_code == 204
+        assert signup(bob, "bob").status_code == 204
+        owner = alice.get("/api/auth/session").json()["account_id"]
+        sid = alice.post("/api/sessions").json()["session_id"] if document_chat else None
+        scope = {"session_id": sid} if sid else {}
+        path = portal.warehouse.path(sid) / "history.json" if sid else portal.warehouse.general_history_path(owner)
+        original = {"role": "user", "content": "Original title", "conversation_id": conversation_id}
+        other = {"role": "user", "content": "Another chat", "conversation_id": other_id}
+        portal.warehouse.write_json(path, [other, original])
+        url = f"/api/conversations/{conversation_id}"
+        assert bob.put(url, params=scope, json={"title": "Wrong owner"}).status_code == 404
+        assert bob.delete(url, params=scope).status_code == 404
+        assert alice.put(url, params=scope, json={"title": "   "}).status_code == 422
+        assert alice.put(url, params=scope, json={"title": "  Renamed chat  "}).status_code == 204
+
+        chat_url = f"/api/sessions/{sid}/chat" if sid else "/api/chat"
+        assert alice.post(chat_url, json={"question": "Follow-up question", "conversation_id": conversation_id}).status_code == 200
+        listed = alice.get("/api/conversations", params=scope).json()["conversations"]
+        assert [item["title"] for item in listed] == ["Renamed chat", "Another chat"]
+        turns = alice.get(url, params=scope).json()["history"]
+        assert [turn["content"] for turn in turns] == ["Original title", "Follow-up question", "Reply"]
+        assert turns[-1]["conversation_title"] == "Renamed chat"
+
+        assert alice.delete(url, params=scope).status_code == 204
+        assert alice.get(url, params=scope).status_code == 404
+        assert alice.get("/api/conversations", params=scope).json()["conversations"] == [
+            {"conversation_id": other_id, "title": "Another chat", "message_count": 1},
+        ]
+        if sid:
+            assert alice.get(f"/api/sessions/{sid}").status_code == 200
+
+
 def test_account_settings_are_authenticated_and_theme_is_per_account(build_app):
     app = build_app(requests_per_minute=7, requests_per_day=40, max_background_jobs_per_user=1)
     with TestClient(app) as alice, TestClient(app) as bob:

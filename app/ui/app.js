@@ -221,7 +221,7 @@ sidebarToggle.addEventListener('click', () => {
 });
 sidebarBackdrop.addEventListener('click', () => setSidebarCollapsed(true));
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !event.defaultPrevented && !workspaceAccount.settingsOpen() &&
+  if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]') &&
       mobileSidebarQuery.matches && !workspaceShell.classList.contains('sidebar-collapsed')) {
     setSidebarCollapsed(true);
   }
@@ -434,18 +434,19 @@ async function deleteIndexedDocument(document) {
     show('document-library-status', `Could not remove document: ${error.message}`);
   }
 }
+function conversationPath(sessionId, id = '') {
+  const scope = sessionId ? `?${new URLSearchParams({ session_id: sessionId })}` : '';
+  return `/api/conversations${id ? `/${id}` : ''}${scope}`;
+}
 async function loadConversations() {
   const status = $('conversation-list-status');
   const list = $('conversation-list');
   const pending = ++conversationListRequest;
   const requestedSession = activeSession;
   list.replaceChildren();
-  const params = new URLSearchParams();
-  if (requestedSession) params.set('session_id', requestedSession);
   show('conversation-list-status', 'Loading chats…');
   try {
-    const query = params.toString();
-    const { conversations } = await request(`/api/conversations${query ? `?${query}` : ''}`);
+    const { conversations } = await request(conversationPath(requestedSession));
     if (pending !== conversationListRequest || requestedSession !== activeSession) return;
     if (!conversations.length) {
       show('conversation-list-status', 'No saved chats yet.');
@@ -454,12 +455,21 @@ async function loadConversations() {
     show('conversation-list-status', `${conversations.length} saved chat${conversations.length === 1 ? '' : 's'}.`);
     for (const conversation of conversations) {
       const item = resultNode('li', 'conversation-entry');
-      const button = resultNode('button', null, conversation.title);
+      const button = resultNode('button', 'conversation-open', conversation.title);
+      button.dataset.conversationId = conversation.conversation_id;
       button.type = 'button';
       button.title = `${conversation.title} · ${conversation.message_count} messages`;
       if (conversation.conversation_id === conversationId) button.setAttribute('aria-current', 'true');
       button.addEventListener('click', () => openConversation(conversation.conversation_id));
-      item.append(button);
+      const actions = resultNode('div', 'conversation-actions');
+      for (const [action, label] of [['rename', 'Rename'], ['delete', 'Delete']]) {
+        const option = resultNode('button', null, label);
+        option.type = 'button';
+        option.setAttribute('aria-label', `${label} chat: ${conversation.title}`);
+        option.addEventListener('click', () => openConversationAction(action, conversation, requestedSession));
+        actions.append(option);
+      }
+      item.append(button, actions);
       list.append(item);
     }
   } catch (error) {
@@ -469,12 +479,10 @@ async function loadConversations() {
   }
 }
 async function openConversation(id) {
+  if ($('ask-btn').disabled) return;
   const requestedSession = activeSession;
-  const params = new URLSearchParams();
-  if (requestedSession) params.set('session_id', requestedSession);
-  const query = params.toString();
   try {
-    const { history } = await request(`/api/conversations/${id}${query ? `?${query}` : ''}`);
+    const { history } = await request(conversationPath(requestedSession, id));
     if (requestedSession !== activeSession) return;
     startConversation(id);
     renderConversation(history);
@@ -484,6 +492,68 @@ async function openConversation(id) {
     chatStatus(`Could not open this conversation: ${error.message}`, true);
   }
 }
+const conversationDialog = $('conversation-action-dialog');
+const conversationTitle = $('conversation-new-title');
+const conversationSubmit = $('conversation-action-submit');
+let conversationAction;
+function openConversationAction(action, conversation, sessionId) {
+  const deleting = action === 'delete';
+  conversationAction = { deleting, conversation, sessionId };
+  show('conversation-action-title', deleting ? 'Delete chat?' : 'Rename chat');
+  $('conversation-rename-fields').hidden = deleting;
+  conversationTitle.disabled = deleting;
+  conversationTitle.required = !deleting;
+  conversationTitle.value = conversation.title;
+  $('conversation-delete-message').hidden = !deleting;
+  show('conversation-delete-message', `“${conversation.title}” will be removed from your chat history.`);
+  show('conversation-action-submit', deleting ? 'Delete chat' : 'Save name');
+  conversationSubmit.classList.toggle('button-danger', deleting);
+  conversationSubmit.classList.toggle('button-primary', !deleting);
+  $('conversation-action-error').hidden = true;
+  conversationDialog.showModal();
+  if (deleting) $('conversation-action-cancel').focus();
+  else conversationTitle.select();
+}
+$('conversation-action-cancel').addEventListener('click', () => conversationDialog.close());
+conversationDialog.addEventListener('cancel', event => {
+  if (conversationSubmit.disabled) event.preventDefault();
+});
+$('conversation-action-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const { deleting, conversation, sessionId } = conversationAction;
+  const id = conversation.conversation_id;
+  const errorMessage = $('conversation-action-error');
+  const title = conversationTitle.value.trim();
+  if (!deleting && !title) {
+    show('conversation-action-error', 'Enter a name for this chat.');
+    errorMessage.hidden = false;
+    conversationTitle.focus();
+    return;
+  }
+  conversationSubmit.disabled = true;
+  busy('conversation-action-cancel', true);
+  errorMessage.hidden = true;
+  try {
+    const options = deleting ? { method: 'DELETE' } : {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }),
+    };
+    await request(conversationPath(sessionId, id), options);
+    conversationDialog.close();
+    if (activeSession !== sessionId) return;
+    const deletedActiveChat = deleting && conversationId === id;
+    if (deletedActiveChat) resetConversation();
+    await loadConversations();
+    if (deletedActiveChat) $('question').focus();
+    else if (deleting) $('conversation-history').querySelector('summary').focus();
+    else $('conversation-list').querySelector(`[data-conversation-id="${id}"]`)?.focus();
+  } catch (error) {
+    show('conversation-action-error', error.message);
+    errorMessage.hidden = false;
+  } finally {
+    conversationSubmit.disabled = false;
+    busy('conversation-action-cancel', false);
+  }
+});
 $('knowledge-base-create').addEventListener('click', async () => {
   const name = $('knowledge-base-name').value.trim();
   if (!name) {
@@ -725,13 +795,16 @@ $('source-preview-dialog').addEventListener('close', () => {
 });
 $('new-chat-btn').addEventListener('click', () => {
   if ($('new-chat-btn').disabled) return;
-  startConversation();
-  renderConversation([]);
+  resetConversation();
   loadConversations();
-  chatStatus('');
-  $('question').value = '';
   $('question').focus();
 });
+function resetConversation() {
+  startConversation();
+  renderConversation([]);
+  chatStatus('');
+  $('question').value = '';
+}
 async function askQuestion() {
   if ($('ask-btn').disabled) return;
   const input = $('question');

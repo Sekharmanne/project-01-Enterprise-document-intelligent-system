@@ -179,5 +179,5 @@ function mountWorkspaceAccount(request, onInstructionsSaved) {
     }
   });
 
-  return { load, closeMenu, settingsOpen: () => dialog.open };
+  return { load, closeMenu };
 }

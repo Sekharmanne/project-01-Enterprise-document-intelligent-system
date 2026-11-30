@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=workspace-account-1" />
+  <link rel="stylesheet" href="/static/styles.css?v=chat-history-actions-1" />
   <link rel="stylesheet" href="/static/workspace-account.css?v=1" />
 </head>
 <body class="workspace-app">
@@ -385,6 +385,22 @@
     </div>
   </dialog>
 
+  <dialog id="conversation-action-dialog" class="conversation-action-dialog" aria-labelledby="conversation-action-title">
+    <form id="conversation-action-form" method="dialog">
+      <h2 id="conversation-action-title"></h2>
+      <div id="conversation-rename-fields" hidden>
+        <label for="conversation-new-title">Chat name</label>
+        <input id="conversation-new-title" type="text" maxlength="80" />
+      </div>
+      <p id="conversation-delete-message" hidden></p>
+      <p id="conversation-action-error" class="account-error" role="alert" hidden></p>
+      <div class="conversation-action-buttons">
+        <button id="conversation-action-cancel" class="button button-small button-secondary" type="button">Cancel</button>
+        <button id="conversation-action-submit" class="button button-small button-primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="source-preview-dialog" class="source-preview-dialog" aria-labelledby="source-preview-title">
     <div class="source-preview-head">
       <h2 id="source-preview-title">Source preview</h2>
@@ -399,7 +415,7 @@
     <span id="processing-message"></span>
   </div>
 
-  <script src="/static/workspace-account.js?v=1"></script>
-  <script src="/static/app.js?v=workspace-account-1"></script>
+  <script src="/static/workspace-account.js?v=2"></script>
+  <script src="/static/app.js?v=chat-history-actions-1"></script>
 </body>
 </html>

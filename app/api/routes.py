@@ -17,7 +17,7 @@ from app.config.config import Settings
 from app.utils.custom_logger import LOGGER_NAME
 from app.utils.langsmith_tracing import trace_operation
 from app.ai_module.schemas import (
-    MAX_CUSTOM_INSTRUCTIONS, AskRequest, ChatResponse, CompareResponse, DocumentAnalysis, DocumentWorkflow,
+    MAX_CUSTOM_INSTRUCTIONS, AskRequest, ChatResponse, CompareResponse, ConversationRename, DocumentAnalysis, DocumentWorkflow,
     InstructionDefaults, InstructionPreference, ResultReview, ReviewDecision, SavedReport, SavedReportPage,
 )
 from app.security import current_user, get_settings, require_session_id
@@ -361,6 +361,24 @@ def conversation_detail(
             user, require_session_id(conversation_id), session_id,
         )
     }
+
+
+@router.put("/conversations/{conversation_id}", status_code=204)
+def rename_conversation(
+    conversation_id: str, data: ConversationRename, user: User, portal: Portal,
+    session_id: Annotated[str | None, Query(pattern=r"^[a-f0-9]{32}$")] = None,
+) -> Response:
+    portal.conversations.update_conversation(user, require_session_id(conversation_id), session_id, data.title)
+    return Response(status_code=204)
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+def delete_conversation(
+    conversation_id: str, user: User, portal: Portal,
+    session_id: Annotated[str | None, Query(pattern=r"^[a-f0-9]{32}$")] = None,
+) -> Response:
+    portal.conversations.update_conversation(user, require_session_id(conversation_id), session_id, None)
+    return Response(status_code=204)
 
 
 @router.post("/analyze", response_model=DocumentAnalysis, responses={202: {"description": "Analysis job queued"}})

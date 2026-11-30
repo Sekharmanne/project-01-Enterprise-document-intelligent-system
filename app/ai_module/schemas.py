@@ -11,6 +11,10 @@ class AskRequest(BaseModel):
     conversation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 
+class ConversationRename(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
 class SourceHit(BaseModel):
     """Cited source passage returned with a chat answer."""
     document: str
