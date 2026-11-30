@@ -3,6 +3,7 @@ import io
 import json
 import zipfile
 from dataclasses import replace
+from hashlib import sha256
 from threading import Event
 from time import monotonic, sleep
 from unittest.mock import Mock
@@ -103,9 +104,10 @@ def test_report_downloads_are_authenticated_and_owner_scoped(build_app):
         assert alice.get(f"/api/reports/{review_id}/download?format=exe").status_code == 422
 
 
-def test_source_page_preview_is_owner_scoped(build_app):
-    app = build_app(auth_mode="sqlite")
-    digest = "b" * 64
+def test_source_page_preview_is_owner_scoped(build_app, tmp_path):
+    app = build_app(auth_mode="sqlite", output_dir=tmp_path / "output")
+    content = b"The renewal period is twelve months."
+    digest = sha256(content).hexdigest()
     with TestClient(app) as alice, TestClient(app) as bob:
         assert signup(alice, "alice").status_code == 204
         assert signup(bob, "bob").status_code == 204
@@ -113,12 +115,12 @@ def test_source_page_preview_is_owner_scoped(build_app):
         session_id = alice.post("/api/sessions?name=Policy").json()["session_id"]
         portal = app.state.portal
         manifest = portal.warehouse.owned(session_id, owner)
-        manifest["documents"] = [{"name": "policy.pdf", "sha256": digest, "pages": 1, "chunks": 1}]
+        manifest["documents"] = [{"name": "policy.txt", "sha256": digest, "pages": 1, "chunks": 1}]
         portal.warehouse.save_manifest(manifest)
         parsed = portal.warehouse.path(session_id) / "parsed" / f"policy_{digest[:16]}.json"
         portal.warehouse.write_json(parsed, {
             "session_id": session_id,
-            "filename": "policy.pdf",
+            "filename": "policy.txt",
             "sha256": digest,
             "pages": [{"number": 1, "text": "The renewal period is twelve months."}],
         })
@@ -129,6 +131,20 @@ def test_source_page_preview_is_owner_scoped(build_app):
         assert preview.json()["text"] == "The renewal period is twelve months."
         assert bob.get(url).status_code == 404
         assert alice.get(f"/api/sessions/{session_id}/documents/{digest}/pages/2").status_code == 404
+
+        legacy = portal.index._legacy_parsed_folder(manifest) / parsed.name
+        portal.warehouse.write_json(legacy, portal.warehouse.read_json(parsed))
+        parsed.unlink()
+        assert alice.get(url).json()["text"] == content.decode()
+        assert bob.get(url).status_code == 404
+
+        legacy.unlink()
+        source = portal.warehouse.path(session_id) / f"{digest}.txt"
+        source.write_bytes(content)
+        assert alice.get(url).json()["text"] == content.decode()
+        assert bob.get(url).status_code == 404
+        source.write_bytes(b"A different document.")
+        assert alice.get(url).status_code == 404
 
 
 def test_valid_jwt_required_for_protected_api(build_app):

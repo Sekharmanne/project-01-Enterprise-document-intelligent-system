@@ -646,6 +646,7 @@ function fillChatMessage(bubble, text, sources = []) {
   bubble.querySelectorAll('.chat-message-text, .sources').forEach(node => node.remove());
   bubble.append(resultNode('p', 'chat-message-text', text));
   if (!sources.length) return;
+  const sessionId = activeSession;
   const citations = resultNode('div', 'sources');
   for (const source of sources) {
     const card = resultNode('details', 'source');
@@ -655,7 +656,7 @@ function fillChatMessage(bubble, text, sources = []) {
     );
     const preview = resultNode('button', 'button button-small button-secondary', 'Preview source page');
     preview.type = 'button';
-    preview.addEventListener('click', () => previewSource(source));
+    preview.addEventListener('click', () => previewSource(source, sessionId));
     card.append(preview);
     citations.append(card);
   }
@@ -691,30 +692,40 @@ function highlightSourceText(text, excerpt) {
   mark.textContent = text.slice(index, index + needle.length);
   container.append(mark, document.createTextNode(text.slice(index + needle.length)));
 }
-async function previewSource(source) {
-  const sessionId = activeSession;
-  const currentSession = knowledgeBases.find(session => session.session_id === sessionId);
-  const matches = currentSession?.documents.filter(document => document.name === source.document) || [];
-  const digest = source.sha256 || (matches.length === 1 ? matches[0].sha256 : null);
+let sourcePreviewRequest;
+async function previewSource(source, sessionId) {
+  sourcePreviewRequest?.abort();
+  sourcePreviewRequest = new AbortController();
+  const { signal } = sourcePreviewRequest;
   const dialog = $('source-preview-dialog');
   show('source-preview-title', `${source.document} · Page ${source.page}`);
   show('source-preview-status', 'Loading source page…');
   $('source-preview-text').replaceChildren();
-  if (!sessionId || !digest) {
-    show('source-preview-status', 'This saved citation cannot be matched to a document in the selected knowledge base.');
-    dialog.showModal();
-    return;
-  }
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   try {
-    const page = await request(`/api/sessions/${sessionId}/documents/${digest}/pages/${source.page}`);
+    if (!sessionId) throw new Error('This citation has no knowledge base.');
+    let digest = source.sha256;
+    if (!digest) {
+      const session = await request(`/api/sessions/${sessionId}`, { signal });
+      const matches = session.documents.filter(document => document.name === source.document);
+      if (matches.length !== 1) throw new Error('This citation could not be matched to a single document.');
+      digest = matches[0].sha256;
+    }
+    const page = await request(`/api/sessions/${sessionId}/documents/${digest}/pages/${source.page}`, { signal });
+    if (signal.aborted) return;
     show('source-preview-status', `Extracted text · Page ${page.page}`);
     highlightSourceText(page.text, source.excerpt);
   } catch (error) {
-    show('source-preview-status', `Could not preview this source: ${error.message}`);
+    if (signal.aborted) return;
+    const fallback = source.excerpt ? ' Showing the saved citation excerpt.' : '';
+    show('source-preview-status', `Could not preview the full page: ${error.message}${fallback}`);
+    show('source-preview-text', source.excerpt || '');
   }
 }
 $('source-preview-close').addEventListener('click', () => $('source-preview-dialog').close());
+$('source-preview-dialog').addEventListener('close', () => {
+  if (!$('source-preview-dialog').open) sourcePreviewRequest?.abort();
+});
 $('new-chat-btn').addEventListener('click', () => {
   if ($('new-chat-btn').disabled) return;
   startConversation();

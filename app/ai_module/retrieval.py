@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from math import isfinite
 from pathlib import Path
@@ -21,6 +21,7 @@ from app.ai_module.document_ingestion import (
     LocalHuggingFaceEmbeddings,
     ParsedDocument,
     chunk_pages,
+    parse_bytes,
 )
 from app.services.session_storage import IndexedDocument, SessionManifest, SessionStorage
 
@@ -182,17 +183,33 @@ class IndexService:
         if document is None:
             raise HTTPException(status_code=404, detail="Document not found")
 
-        folder = self.warehouse.path(sid) / "parsed"
-        parsed = folder / f"{Path(document['name']).stem[:48]}_{document_hash[:16]}.json"
-        if folder.is_symlink() or parsed.is_symlink():
+        session_folder = self.warehouse.path(sid)
+        if session_folder.is_symlink():
             raise HTTPException(status_code=500, detail="Stored document path is invalid.")
-        stored = self.warehouse.read_json(parsed, fallback={})
-        if not isinstance(stored, dict) or stored.get("sha256") != document_hash:
-            raise HTTPException(status_code=404, detail="Source preview is not available")
-        page = next(
-            (item for item in stored.get("pages", []) if item.get("number") == page_number),
-            None,
-        )
+        suffix = Path(document["name"]).suffix.lower()
+        cache_name = f"{Path(document['name']).stem[:48]}_{document_hash[:16]}.json"
+        pages = self._cached_source_pages(sid, document_hash, session_folder / "parsed" / cache_name)
+        if pages is None:
+            legacy = self._legacy_parsed_folder(manifest)
+            pages = self._cached_source_pages(sid, document_hash, legacy / cache_name)
+        if pages is None:
+            source = session_folder / f"{document_hash}{suffix}"
+            if source.is_symlink() or not source.is_file():
+                raise HTTPException(404, "Source preview is not available")
+            settings = self.settings
+            if manifest.get("dataset_key"):
+                settings = replace(
+                    settings,
+                    max_upload_mb=settings.max_dataset_file_mb,
+                    max_pages=settings.max_dataset_pages,
+                    max_extracted_chars=settings.max_dataset_extracted_chars,
+                )
+            with source.open("rb") as file:
+                content = file.read(settings.max_upload_mb * 1024 * 1024 + 1)
+            if hashlib.sha256(content).hexdigest() != document_hash:
+                raise HTTPException(404, "Source preview is not available")
+            pages = [asdict(page) for page in parse_bytes(document["name"], content, settings).pages]
+        page = next((item for item in pages if item["number"] == page_number), None)
         if page is None:
             raise HTTPException(status_code=404, detail="Source page not found")
         return {
@@ -201,10 +218,30 @@ class IndexService:
             "text": page["text"],
         }
 
+    def _cached_source_pages(self, sid: str, digest: str, parsed: Path) -> list[dict] | None:
+        if parsed.parent.is_symlink() or parsed.is_symlink():
+            return None
+        try:
+            stored = self.warehouse.read_json(parsed, fallback={})
+        except (OSError, ValueError):
+            return None
+        if not isinstance(stored, dict) or stored.get("session_id") != sid or stored.get("sha256") != digest:
+            return None
+        pages = stored.get("pages")
+        if isinstance(pages, list) and pages and all(
+            isinstance(page, dict) and isinstance(page.get("number"), int) and isinstance(page.get("text"), str)
+            for page in pages
+        ):
+            return pages
+        return None
+
+    def _legacy_parsed_folder(self, manifest: SessionManifest) -> Path:
+        timestamp = datetime.fromisoformat(manifest["created_at"]).astimezone()
+        return self.settings.output_dir / timestamp.strftime("%Y-%m-%d_%H-%M-%S_%f")
+
     def _delete_legacy_parsed(self, manifest: SessionManifest) -> None:
         """Deletes legacy parsed."""
-        timestamp = datetime.fromisoformat(manifest["created_at"]).astimezone()
-        folder = self.settings.output_dir / timestamp.strftime("%Y-%m-%d_%H-%M-%S_%f")
+        folder = self._legacy_parsed_folder(manifest)
         if not folder.is_dir() or folder.is_symlink():
             return
         for path in folder.glob("*.json"):
