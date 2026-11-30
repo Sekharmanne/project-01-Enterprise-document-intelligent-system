@@ -36,31 +36,41 @@ class AccountStore:
     def initialize(self) -> None:
         """Creates the account and browser-session tables when needed."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.path)) as db:
-            db.executescript("""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""
                 CREATE TABLE IF NOT EXISTS accounts (
                     id TEXT PRIMARY KEY NOT NULL,
                     username TEXT NOT NULL UNIQUE,
                     salt BLOB NOT NULL,
-                    password_hash BLOB NOT NULL
-                );
+                    password_hash BLOB NOT NULL,
+                    email TEXT,
+                    name TEXT
+                )
+            """)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
+            if "email" not in columns:
+                db.execute("ALTER TABLE accounts ADD COLUMN email TEXT")
+            if "name" not in columns:
+                db.execute("ALTER TABLE accounts ADD COLUMN name TEXT")
+            db.execute("""
                 CREATE TABLE IF NOT EXISTS login_sessions (
                     token_hash BLOB PRIMARY KEY NOT NULL,
                     account_id TEXT NOT NULL REFERENCES accounts(id),
                     expires_at INTEGER NOT NULL
-                );
+                )
             """)
 
-    def signup(self, username: str, password: str) -> str | None:
+    def signup(self, username: str, password: str, *, name: str, email: str | None = None) -> str | None:
         """Validates and stores a new account."""
         owner = f"account:{uuid.uuid4().hex}"
         salt = secrets.token_bytes(16)
         password_hash = _password_hash(password, salt)
         with closing(sqlite3.connect(self.path)) as db, db:
             result = db.execute(
-                """INSERT INTO accounts (id, username, salt, password_hash)
-                   VALUES (?, ?, ?, ?) ON CONFLICT(username) DO NOTHING""",
-                (owner, username, salt, password_hash),
+                """INSERT INTO accounts (id, username, salt, password_hash, email, name)
+                   VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(username) DO NOTHING""",
+                (owner, username, salt, password_hash, email, name),
             )
             return owner if result.rowcount == 1 else None
 

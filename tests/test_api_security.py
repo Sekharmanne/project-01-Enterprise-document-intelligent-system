@@ -1,7 +1,9 @@
 import importlib
 import io
 import json
+import sqlite3
 import zipfile
+from contextlib import closing
 from dataclasses import replace
 from hashlib import sha256
 from threading import Event
@@ -15,6 +17,7 @@ from fastapi.testclient import TestClient
 from app.ai_module.schemas import DocumentAnalysis
 from app.config.config import Settings
 from app.services import request_limits
+from app.services.accounts import _password_hash
 from app.utils.custom_logger import DocumentIntelligenceLogger
 
 
@@ -31,7 +34,35 @@ def build_app(tmp_path, monkeypatch):
 
 
 def signup(client, username):
-    return client.post("/api/auth/signup", data={"username": username, "password": PASSWORD})
+    return client.post("/api/auth/signup", data={"username": username, "password": PASSWORD, "name": username.title()})
+
+
+def test_signup_requires_name_and_accepts_optional_email_and_preserves_existing_login(build_app, tmp_path):
+    db_path = tmp_path / "accounts.sqlite3"
+    salt = bytes(range(16))
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("CREATE TABLE accounts (id TEXT PRIMARY KEY, username TEXT UNIQUE, salt BLOB, password_hash BLOB)")
+        db.execute("INSERT INTO accounts VALUES (?, ?, ?, ?)", ("account:legacy", "legacy", salt, _password_hash(PASSWORD, salt)))
+
+    with TestClient(build_app()) as client:
+        form = {"username": "alice", "password": PASSWORD}
+        assert client.post("/api/auth/signup", data=form).status_code == 422
+        assert client.post("/api/auth/signup", data={**form, "name": "  "}).status_code == 422
+        assert client.post("/api/auth/signup", data={**form, "name": "Alice", "email": "invalid"}).json() == {
+            "detail": "Enter a valid email address.",
+        }
+        response = client.post("/api/auth/signup", data={**form, "email": "alice@EXAMPLE.COM", "name": " Alice Doe "})
+        assert response.status_code == 204
+        assert signup(client, "bob").status_code == 204
+        assert client.post("/api/auth/login", data={**form, "username": "legacy"}).status_code == 204
+        assert client.get("/api/auth/session").json()["account_id"] == "account:legacy"
+
+    with closing(sqlite3.connect(db_path)) as db:
+        assert db.execute("SELECT username, email, name FROM accounts ORDER BY username").fetchall() == [
+            ("alice", "alice@example.com", "Alice Doe"),
+            ("bob", None, "Bob"),
+            ("legacy", None, None),
+        ]
 
 
 def test_local_login_logout_and_cross_origin_mutation(build_app):

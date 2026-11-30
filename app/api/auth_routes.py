@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from typing import Annotated
 
+from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
 
 from app.services.accounts import AccountStore, LOGIN_COOKIE, SESSION_SECONDS
@@ -36,6 +37,7 @@ def login_response(request: Request, accounts: AccountStore, owner: str) -> Resp
 @router.post("/signup", status_code=204)
 def signup(
     request: Request, accounts: Accounts, username: Annotated[str, Form()], password: Annotated[str, Form()],
+    name: Annotated[str, Form(max_length=100)], email: Annotated[str, Form()] = "",
 ) -> Response:
     """Creates an account and starts its browser session."""
     request.app.state.portal.request_limits.auth(request.client.host if request.client else "unknown")
@@ -44,7 +46,16 @@ def signup(
         raise HTTPException(422, "Use 3–32 letters, numbers, underscores or hyphens for your username.")
     if not 15 <= len(password) <= 128:
         raise HTTPException(422, "Use a password between 15 and 128 characters.")
-    owner = accounts.signup(username, password)
+    name = name.strip()
+    if not name:
+        raise HTTPException(422, "Enter your name.")
+    address = email.strip() or None
+    if address:
+        try:
+            address = validate_email(address, check_deliverability=False).normalized
+        except EmailNotValidError:
+            raise HTTPException(422, "Enter a valid email address.") from None
+    owner = accounts.signup(username, password, name=name, email=address)
     if owner is None:
         raise HTTPException(409, "That username is already taken.")
     return login_response(request, accounts, owner)

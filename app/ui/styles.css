@@ -489,6 +489,8 @@ textarea::placeholder { color: #657590; }
 .account-card input { width: 100%; padding: .75rem; color: var(--text); font: inherit; background: rgba(7, 14, 29, .72); border: 1px solid var(--line-strong); border-radius: .65rem; }
 .account-card input:focus-visible { outline: 2px solid #82a4ff; outline-offset: 2px; }
 .account-card input + label { margin-top: .4rem; }
+.account-profile { min-inline-size: 0; margin: .4rem 0; padding: 0; border: 0; }
+.account-profile:not([hidden]) { display: grid; gap: .55rem; }
 .account-card button[type="submit"] { margin-top: .75rem; }
 .password-field { position: relative; }
 .password-field input { padding-inline-end: 3rem; }
