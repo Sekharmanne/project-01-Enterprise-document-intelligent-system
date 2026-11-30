@@ -380,7 +380,7 @@ class IndexService:
 
         hashes = [document["sha256"] for document in manifest["documents"]]
         if not hashes:
-            raise HTTPException(status_code=409, detail="Upload documents before chatting")
+            return []
         try:
             collection = self._client().get_collection(
                 self._collection_name(sid), embedding_function=None

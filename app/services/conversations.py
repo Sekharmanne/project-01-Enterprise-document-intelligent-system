@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from app.ai_module.document_chat import DocumentChatService
+from app.ai_module.document_chat import DocumentChatService, NO_KNOWLEDGE_BASE_SELECTED
 from app.ai_module.schemas import AskRequest, ChatResponse, SourceHit
 from app.ai_module.retrieval import IndexService
 from app.config.config import Settings
@@ -160,7 +160,7 @@ class ConversationService:
             else:
                 yield event
         if response is None:
-            raise HTTPException(409, "Use Load Dataset or Upload Documents before asking about files.")
+            response = self._no_knowledge_base_response()
         if path is not None:
             with self.warehouse.general_chat_lock:
                 self._save_chat_turns(path, self.warehouse.read_history(path), data, response)
@@ -170,8 +170,14 @@ class ConversationService:
         """Answers general chat."""
         answer = self.document_chat.general_reply(question, history=history, documents=[])
         if answer is None:
-            raise HTTPException(409, "Use Load Dataset or Upload Documents before asking about files.")
+            return self._no_knowledge_base_response()
         return self._general_chat_response(answer)
+
+    def _no_knowledge_base_response(self) -> ChatResponse:
+        return ChatResponse(
+            answer=NO_KNOWLEDGE_BASE_SELECTED, sources=[], session_id=None,
+            mode=self.settings.chat_provider, answer_kind="document",
+        )
 
     def _general_chat_response(self, answer: str, sid: str | None = None) -> ChatResponse:
         """Builds the API response for a general chat answer."""
