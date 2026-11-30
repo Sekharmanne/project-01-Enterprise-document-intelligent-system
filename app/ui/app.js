@@ -394,12 +394,19 @@ function renderDocumentLibrary(documents = []) {
     list.append(item);
   }
 }
-function activateSession(sessionId, history = [], documents = []) {
+function showChatScope(name) {
+  const scope = $('chat-knowledge-base');
+  scope.textContent = name || 'General Chat';
+  scope.title = name ? `Active knowledge base: ${name}` : 'General Chat';
+  scope.classList.toggle('has-knowledge-base', Boolean(name));
+}
+function activateSession({ session_id: sessionId, name, history = [], documents = [] }) {
   const currentId = activeSession === sessionId ? conversationId : null;
   activeSession = sessionId;
   try { sessionStorage.setItem(sessionKey, sessionId); } catch {}
   $('knowledge-base-select').value = sessionId;
   $('knowledge-base-delete').disabled = false;
+  showChatScope(name);
   renderDocumentLibrary(documents);
   const latestId = history.findLast(turn => conversationIdPattern.test(turn.conversation_id))?.conversation_id;
   startConversation(currentId ?? savedConversationId() ?? latestId);
@@ -409,7 +416,7 @@ function activateSession(sessionId, history = [], documents = []) {
   loadConversations();
 }
 function showRestoredSession(session) {
-  activateSession(session.session_id, session.history, session.documents);
+  activateSession(session);
   show('session-status', `Using ${session.name} with ${session.documents.length} indexed documents.`);
 }
 async function refreshActiveKnowledgeBase() {
@@ -419,7 +426,7 @@ async function refreshActiveKnowledgeBase() {
   if (activeSession !== sessionId) return;
   await loadKnowledgeBases(sessionId);
   if (activeSession !== sessionId) return;
-  activateSession(session.session_id, session.history, session.documents);
+  activateSession(session);
 }
 async function deleteIndexedDocument(document) {
   const sessionId = activeSession;
@@ -665,10 +672,12 @@ $('knowledge-base-select').addEventListener('change', async event => {
   show('knowledge-base-status', 'Opening knowledge base…');
   try {
     const session = await request(`/api/sessions/${sessionId}`);
-    activateSession(session.session_id, session.history, session.documents);
+    if ($('knowledge-base-select').value !== sessionId) return;
+    activateSession(session);
     show('knowledge-base-status', '');
     show('session-status', `${session.name} is ready.`);
   } catch (error) {
+    if ($('knowledge-base-select').value !== sessionId) return;
     show('knowledge-base-status', `Could not open knowledge base: ${error.message}`);
     await loadKnowledgeBases();
   }
@@ -694,12 +703,14 @@ $('knowledge-base-delete').addEventListener('click', async () => {
   }
 });
 async function restoreGeneralChat() {
+  showChatScope();
   renderConversation([]);
   loadConversations();
   const savedId = savedConversationId();
   startConversation(savedId);
   if (savedId) {
     const { history } = await request(`/api/chat/history/${savedId}`);
+    if (activeSession || conversationId !== savedId) return;
     renderConversation(history);
   }
   chatStatus('');
@@ -755,10 +766,17 @@ function chatMessage(role) {
 function fillChatMessage(bubble, text, sources = []) {
   bubble.querySelector('.typing-indicator')?.remove();
   bubble.querySelectorAll('.chat-message-text, .sources').forEach(node => node.remove());
-  bubble.append(resultNode('p', 'chat-message-text', text));
+  if (bubble.classList.contains('chat-message-assistant')) {
+    const blocks = text.split(/(?:\r?\n[ \t]*){2,}/);
+    bubble.append(...blocks.map(block => resultNode('p', 'chat-message-text', block)));
+  } else {
+    bubble.append(resultNode('p', 'chat-message-text', text));
+  }
   if (!sources.length) return;
   const sessionId = activeSession;
   const citations = resultNode('div', 'sources');
+  citations.setAttribute('role', 'group');
+  citations.setAttribute('aria-label', 'Cited sources');
   for (const source of sources) {
     const card = resultNode('details', 'source');
     card.append(
@@ -1208,9 +1226,14 @@ function reportListEntry(report) {
   const item = resultNode('li');
   const button = resultNode('button', 'button button-secondary report-list-entry');
   button.type = 'button';
-  const details = [reportWorkflowLabels[report.workflow], reportStatusLabels[report.status], new Date(report.created_at).toLocaleString()];
-  if (report.revises_review_id) details.push('Revision');
-  button.append(resultNode('strong', null, report.filenames.join(' / ')), resultNode('span', null, details.join(' · ')));
+  const metadata = resultNode('span', 'report-list-meta');
+  const date = resultNode('time', null, new Date(report.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' }));
+  date.dateTime = report.created_at;
+  const status = resultNode('span', 'report-list-state', reportStatusLabels[report.status]);
+  status.dataset.status = report.status;
+  metadata.append(resultNode('span', null, reportWorkflowLabels[report.workflow]), date, status);
+  if (report.revises_review_id) metadata.append(resultNode('span', null, 'Revision'));
+  button.append(resultNode('strong', 'report-list-filename', report.filenames.join(' / ')), metadata);
   button.addEventListener('click', () => openSavedReport(report.review_id));
   item.append(button);
   return item;
