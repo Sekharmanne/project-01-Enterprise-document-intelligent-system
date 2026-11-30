@@ -9,7 +9,6 @@ const conversationIdPattern = /^[a-f0-9]{32}$/;
 const runningOperations = new Map();
 let conversationListRequest = 0;
 const operationLabels = {
-  'upload-btn': 'Uploading and indexing documents',
   'dataset-btn': 'Loading dataset',
   'ask-btn': 'Preparing a reply',
   'analyze-btn': 'Generating summary',
@@ -289,34 +288,13 @@ for (const tab of workspaceTabs) {
   });
 }
 const chatFiles = $('chat-files');
-$('upload-btn').addEventListener('click', () => chatFiles.click());
-chatFiles.addEventListener('change', async () => {
-  const files = Array.from(chatFiles.files);
-  if (!files.length) return;
-  chatFiles.value = '';
-  setIndexBusy(true);
-  processing('upload-btn', true);
-  show('session-status', 'Uploading and indexing your documents…');
-  try {
-    let sessionId = activeSession;
-    if (!sessionId) {
-      const suggestedName = files[0].name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Uploaded documents';
-      const session = await createKnowledgeBaseRecord(suggestedName);
-      sessionId = session.session_id;
-      activateSession(sessionId, [], session.documents);
-    }
-    const body = new FormData();
-    files.forEach(file => body.append('files', file));
-    const started = await request(`/api/sessions/${sessionId}/documents`, { method: 'POST', body });
-    const result = started.job_id ? (await waitForJob(started.job_id)).result : started;
-    await refreshActiveKnowledgeBase();
-    show('session-status', `Uploaded and indexed ${result.added_documents} documents / ${result.added_chunks} chunks.`);
-  } catch (e) { showIndexError(e); }
-  finally {
-    processing('upload-btn', false);
-    setIndexBusy(false);
-  }
+chatFiles.addEventListener('change', () => {
+  const count = chatFiles.files.length;
+  if (!count) return;
+  clearDatasetSelection();
+  show('knowledge-base-status', `${count} file${count === 1 ? '' : 's'} selected. Enter a name and choose Create.`);
 });
+$('upload-btn').addEventListener('click', () => chatFiles.click());
 $('dataset-btn').addEventListener('click', async () => {
   setSourceButtons(true);
   busy('knowledge-base-create', true);
@@ -324,6 +302,7 @@ $('dataset-btn').addEventListener('click', async () => {
   show('knowledge-base-status', 'Reading the dataset folder…');
   try {
     const { files } = await request('/api/dataset/files');
+    chatFiles.value = '';
     datasetSelected = true;
     $('dataset-selection').hidden = false;
     show('dataset-file-count', `${files.length} dataset file${files.length === 1 ? '' : 's'} selected`);
@@ -348,23 +327,14 @@ $('dataset-clear').addEventListener('click', () => {
   clearDatasetSelection();
   show('knowledge-base-status', 'Dataset selection cleared.');
 });
-function setIndexBusy(state) {
-  setSourceButtons(state);
-  busy('ask-btn', state);
-  busy('new-chat-btn', state);
-  if (state) chatStatus('Indexing documents…');
-}
 function setSourceButtons(state) {
+  busy('chat-files', state);
   busy('upload-btn', state);
   busy('dataset-btn', state);
 }
 function chatStatus(message, error = false) {
   $('chat-status').dataset.error = String(error);
   show('chat-status', message);
-}
-function showIndexError(error) {
-  show('session-status', `Error: ${error.message}`);
-  chatStatus(`Could not index documents: ${error.message}`, true);
 }
 function conversationKey() {
   return `${sessionKey}.conversation.${activeSession ?? 'general'}`;
@@ -393,12 +363,6 @@ async function loadKnowledgeBases(selectedId = activeSession) {
   select.value = selected;
   $('knowledge-base-delete').disabled = !selected;
   return knowledgeBases;
-}
-async function createKnowledgeBaseRecord(name) {
-  const query = new URLSearchParams({ name });
-  const session = await request(`/api/sessions?${query}`, { method: 'POST' });
-  await loadKnowledgeBases(session.session_id);
-  return session;
 }
 function renderDocumentLibrary(documents = []) {
   const list = $('document-library-list');
@@ -518,29 +482,37 @@ $('knowledge-base-create').addEventListener('click', async () => {
     return;
   }
   const useDataset = datasetSelected;
-  processing('knowledge-base-create', true, useDataset ? 'Creating and indexing knowledge base' : 'Creating knowledge base');
+  const files = Array.from(chatFiles.files);
+  if (!useDataset && !files.length) {
+    show('knowledge-base-status', 'Select files or load the dataset first.');
+    return;
+  }
+  processing('knowledge-base-create', true, 'Creating and indexing knowledge base');
   busy('knowledge-base-name', true);
   busy('dataset-clear', true);
   setSourceButtons(true);
   show('knowledge-base-status', 'Creating knowledge base…');
   try {
+    let started;
     if (useDataset) {
       const query = new URLSearchParams({ name });
-      const { job_id: jobId } = await request(`/api/dataset/knowledge-bases?${query}`, { method: 'POST' });
-      show('knowledge-base-status', 'Indexing selected dataset files…');
-      const { result } = await waitForJob(jobId);
-      const session = await request(`/api/sessions/${result.session_id}`);
-      await loadKnowledgeBases(session.session_id);
-      showRestoredSession(session);
-      clearDatasetSelection();
-      const skipped = result.skipped_files.length;
-      show('knowledge-base-status', `${name} is ready. ${result.added_documents} indexed${skipped ? `, ${skipped} skipped` : ''}.`);
+      started = await request(`/api/dataset/knowledge-bases?${query}`, { method: 'POST' });
     } else {
-      const created = await createKnowledgeBaseRecord(name);
-      activateSession(created.session_id, [], created.documents);
-      show('knowledge-base-status', `${name} is ready.`);
+      const body = new FormData();
+      body.append('name', name);
+      files.forEach(file => body.append('files', file));
+      started = await request('/api/sessions/from-uploads', { method: 'POST', body });
     }
+    show('knowledge-base-status', 'Indexing selected files…');
+    const { result } = await waitForJob(started.job_id);
+    clearDatasetSelection();
+    chatFiles.value = '';
     $('knowledge-base-name').value = '';
+    const session = await request(`/api/sessions/${result.session_id}`);
+    await loadKnowledgeBases(session.session_id);
+    showRestoredSession(session);
+    const skipped = result.skipped_files?.length;
+    show('knowledge-base-status', `${name} is ready. ${result.added_documents} indexed${skipped ? `, ${skipped} skipped` : ''}.`);
   } catch (error) {
     show('knowledge-base-status', `Could not create knowledge base: ${error.message}`);
   } finally {

@@ -233,6 +233,28 @@ def document_source_page(
 
 
 
+async def read_document_batch(files: list[UploadFile], settings: Settings) -> list[tuple[str, bytes]]:
+    if not files or len(files) > settings.max_files_per_request:
+        raise HTTPException(status_code=400, detail=f"Upload 1–{settings.max_files_per_request} files")
+    return [await read_upload_bytes(file, settings) for file in files]
+
+
+@router.post("/sessions/from-uploads", status_code=202)
+async def create_uploaded_knowledge_base(
+    user: MeteredUser, portal: Portal, settings: Conf,
+    name: Annotated[str, Form(min_length=1, max_length=80)], files: Annotated[list[UploadFile], File()],
+) -> Response:
+    """Queue a named knowledge base from multiple uploaded files."""
+    name = name.strip()
+    if not name:
+        raise HTTPException(422, "Enter a name for the knowledge base.")
+    uploads = await read_document_batch(files, settings)
+    size = sum(len(content) for _, content in uploads)
+    return submit_job(portal, user, size, "create_uploaded_knowledge_base", "Uploaded knowledge base creation", lambda: {
+        "result": portal.create_uploaded_knowledge_base(user, name, uploads),
+    })
+
+
 @router.post("/sessions/{session_id}/documents", response_model=None, responses={202: {"description": "Indexing job queued"}})
 async def upload_documents(
     session_id: str,
@@ -244,10 +266,8 @@ async def upload_documents(
     """Accepts uploaded documents and starts indexing them."""
     require_session_id(session_id)
     portal.warehouse.owned(session_id, user)  # Authorization before processing uploaded bytes.
-    if not files or len(files) > settings.max_files_per_request:
-        raise HTTPException(status_code=400, detail=f"Upload 1–{settings.max_files_per_request} files")
     with track_operation("upload_documents", "Document upload", file_count=len(files)):
-        uploads = [await read_upload_bytes(file, settings) for file in files]
+        uploads = await read_document_batch(files, settings)
         size = sum(len(content) for _, content in uploads)
         if size >= settings.background_job_bytes:
             return submit_job(portal, user, size, "upload_documents_job", "Document indexing", lambda: {

@@ -206,13 +206,13 @@ Each publisher branch downloads source files into the `raw/` prefix and writes v
 
 ## Agentic RAG Architecture
 
-EDIS routes each message to General Chat or the document workflow. **Load Dataset** lists files from the server folder. Enter a knowledge base name and choose **Create** to index those files in a new knowledge base.
+EDIS routes each message to General Chat or the document workflow. Use **Upload Documents** to select local files or **Load Dataset** to preview files from the server folder. Enter a knowledge base name and choose **Create** to index the selected files in a new knowledge base.
 
 ```mermaid
 flowchart TD
-    Upload["Upload Documents"] --> Index["Parse, chunk, and embed documents"]
+    Upload["Upload Documents and select files"] --> Create
     Dataset["Load Dataset and review files"] --> Create["Name the knowledge base and choose Create"]
-    Create --> Index
+    Create --> Index["Parse, chunk, and embed documents"]
     Index --> Chroma[("Session-scoped Chroma index")]
 
     Ask["User question and conversation history"] --> Route{"Does the question need documents?"}

@@ -259,6 +259,43 @@ def test_preview_dataset_only_indexes_after_named_creation(build_app, tmp_path, 
         embeddings.embed_documents.assert_called_once()
 
 
+def test_named_upload_creates_one_knowledge_base_for_multiple_files(build_app, monkeypatch):
+    app = build_app()
+    embeddings = Mock()
+    embeddings.embed_documents.side_effect = lambda texts: [[1.0, 0.0] for _ in texts]
+    monkeypatch.setattr(app.state.portal.index, "embedder", embeddings)
+    url = "/api/sessions/from-uploads"
+    files = [
+        ("files", ("first.txt", b"First uploaded policy.")),
+        ("files", ("second.txt", b"Second uploaded policy.")),
+    ]
+
+    with TestClient(app) as client:
+        assert client.post(url, data={"name": "Combined"}, files=files).status_code == 401
+        assert signup(client, "alice").status_code == 204
+        original = client.post("/api/sessions", params={"name": "Existing"}).json()
+        assert client.post(url, files=files).status_code == 422
+        assert client.get("/api/sessions").json() == {"sessions": [original]}
+        embeddings.embed_documents.assert_not_called()
+
+        queued = client.post(url, data={"name": "Combined"}, files=files)
+        assert queued.status_code == 202
+        location = queued.headers["Location"]
+        job = client.get(location).json()
+        deadline = monotonic() + 5
+        while job["status"] in {"queued", "running"} and monotonic() < deadline:
+            sleep(0.01)
+            job = client.get(location).json()
+
+        assert job["status"] == "succeeded", job
+        sid = job["result"]["session_id"]
+        session = client.get(f"/api/sessions/{sid}").json()
+        assert session["name"] == "Combined"
+        assert [doc["name"] for doc in session["documents"]] == ["first.txt", "second.txt"]
+        sessions = {session["name"]: session["documents"] for session in client.get("/api/sessions").json()["sessions"]}
+        assert sessions == {"Existing": [], "Combined": session["documents"]}
+
+
 def test_background_analysis_is_owned_and_limited_per_user(build_app, monkeypatch):
     app = build_app(max_background_jobs_per_user=1)
     started, release = Event(), Event()

@@ -1,7 +1,7 @@
 """Application orchestration, avoiding stateful LLM chains stored in global variables."""
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -118,15 +118,23 @@ class PortalService:
         )
 
     def create_dataset_knowledge_base(self, user: str, name: str) -> dict:
-        """Create a named knowledge base and remove it if dataset indexing fails."""
+        """Build a named knowledge base from the server dataset."""
+        return self._create_indexed_knowledge_base(user, name, lambda sid: self.ingest_dataset(sid, user))
+
+    def create_uploaded_knowledge_base(self, user: str, name: str, uploads: list[tuple[str, bytes]]) -> dict:
+        """Build a named knowledge base from the selected upload batch."""
+        documents = [parse_bytes(filename, content, self.settings) for filename, content in uploads]
+        return self._create_indexed_knowledge_base(user, name, lambda sid: self.ingest(sid, user, documents))
+
+    def _create_indexed_knowledge_base(self, user: str, name: str, index_documents: Callable[[str], dict]) -> dict:
         sid = self.create_session(user, name)["session_id"]
         try:
-            result = self.ingest_dataset(sid, user)
+            result = index_documents(sid)
         except Exception:
             try:
                 self.index.delete_session(sid, user)
             except Exception as error:
-                logger.warning("failed_dataset_cleanup", session_id=sid, error_type=type(error).__name__)
+                logger.warning("failed_knowledge_base_cleanup", session_id=sid, error_type=type(error).__name__)
                 self.warehouse.delete(sid, user)
             raise
         return dict(result, session_id=sid)

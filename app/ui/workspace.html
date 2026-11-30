@@ -68,7 +68,7 @@
                   </button>
                   <div id="knowledge-base-content" class="sidebar-section-content is-collapsed">
                     <div class="sidebar-section-content-inner">
-                      <p class="workspace-sidebar-description">Add files or load the configured server dataset.</p>
+                      <p class="workspace-sidebar-description">Select files or load the dataset, then name and create a knowledge base.</p>
 
                       <label class="active-knowledge-base" for="knowledge-base-select">
                         <span>Active knowledge base</span>
@@ -77,7 +77,7 @@
                         </select>
                       </label>
 
-                      <input id="chat-files" type="file" accept=".pdf,.docx,.txt" multiple hidden />
+                      <input id="chat-files" class="file-control" type="file" accept=".pdf,.docx,.txt" multiple aria-label="Choose documents to upload" />
 
                       <div class="source-actions">
                         <button id="upload-btn" class="button button-primary" type="button">
@@ -275,6 +275,6 @@
     <span id="processing-message"></span>
   </div>
 
-  <script src="/static/app.js?v=single-upload-1"></script>
+  <script src="/static/app.js?v=named-upload-1"></script>
 </body>
 </html>
