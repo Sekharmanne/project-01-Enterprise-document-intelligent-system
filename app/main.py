@@ -30,6 +30,7 @@ from app.config.config import Settings
 from app.utils.custom_exception import DocumentIntelligenceError
 from app.utils.custom_logger import LOGGER_NAME, DocumentIntelligenceLogger
 from app.utils.provider_errors import provider_failure
+from app.utils.request_logging import request_log_fields
 from app.services.document_workflows import PortalService
 
 UI = Path(__file__).resolve().parent / "ui"
@@ -261,16 +262,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     response = JSONResponse(
                         status_code=failure.status_code, content={"detail": failure.detail}, headers=headers,
                     )
-            route = request.scope.get("route")
-            log_request = logger.warning if response.status_code >= 400 else logger.info
+            log_request = logger.info
+            if response.status_code >= 500:
+                log_request = logger.error
+            elif response.status_code >= 400:
+                log_request = logger.warning
             log_request(
                 "http_request",
-                message=(
-                    "The HTTP request finished with an error."
-                    if response.status_code >= 400 else "The HTTP request completed."
-                ),
+                **request_log_fields(request, response),
                 method=request.method,
-                route=getattr(route, "path", None),
                 status_code=response.status_code,
                 duration_ms=round((perf_counter() - started_at) * 1000, 1),
             )

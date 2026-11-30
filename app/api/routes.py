@@ -139,11 +139,12 @@ def saved_dataset_session(user: User, portal: Portal, response: Response) -> dic
 
 
 @router.get("/dataset/files")
-def dataset_files(user: User, portal: Portal, response: Response) -> dict:
+def dataset_files(user: User, portal: Portal, request: Request, response: Response) -> dict:
     """List dataset files without parsing or indexing them."""
     response.headers["Cache-Control"] = "no-store"
-    return {"files": [path.relative_to(portal.settings.dataset_dir).as_posix()
-                      for path in portal.document_ingestion.dataset_files()]}
+    files = [path.relative_to(portal.settings.dataset_dir).as_posix() for path in portal.document_ingestion.dataset_files()]
+    request.state.request_log_details = {"file_count": len(files)}
+    return {"files": files}
 
 
 @router.post("/dataset/knowledge-bases", status_code=202)
@@ -160,10 +161,12 @@ def create_dataset_knowledge_base(
 
 
 @router.get("/sessions")
-def list_sessions(user: User, portal: Portal, response: Response) -> dict:
+def list_sessions(user: User, portal: Portal, request: Request, response: Response) -> dict:
     """Lists sessions."""
     response.headers["Cache-Control"] = "no-store"
-    return {"sessions": portal.list_knowledge_bases(user)}
+    sessions = portal.list_knowledge_bases(user)
+    request.state.request_log_details = {"knowledge_base_count": len(sessions)}
+    return {"sessions": sessions}
 
 
 @router.post("/sessions", status_code=201)
@@ -287,10 +290,12 @@ def load_dataset(session_id: str, user: MeteredUser, portal: Portal) -> Response
 
 
 @router.get("/jobs/{job_id}")
-def job_status(job_id: str, user: User, portal: Portal, response: Response) -> dict:
+def job_status(job_id: str, user: User, portal: Portal, request: Request, response: Response) -> dict:
     """Returns the status or result of an owned background job."""
     response.headers["Cache-Control"] = "no-store"
-    return portal.jobs.get(require_session_id(job_id), user)
+    job = portal.jobs.get(require_session_id(job_id), user)
+    request.state.request_log_details = {"job_status": job["status"]}
+    return job
 
 
 @router.post("/sessions/{session_id}/chat", response_model=ChatResponse)
@@ -338,12 +343,18 @@ def general_chat_history(conversation_id: str, user: User, portal: Portal, respo
 def list_conversations(
     user: User,
     portal: Portal,
+    request: Request,
     response: Response,
     session_id: Annotated[str | None, Query(pattern=r"^[a-f0-9]{32}$")] = None,
 ) -> dict:
     """Lists conversations."""
     response.headers["Cache-Control"] = "no-store"
-    return {"conversations": portal.list_conversations(user, session_id)}
+    conversations = portal.list_conversations(user, session_id)
+    request.state.request_log_details = {
+        "conversation_count": len(conversations),
+        "chat_scope": "knowledge_base" if session_id else "general",
+    }
+    return {"conversations": conversations}
 
 
 @router.get("/conversations/{conversation_id}")

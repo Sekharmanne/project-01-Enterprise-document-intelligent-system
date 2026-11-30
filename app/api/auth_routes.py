@@ -99,8 +99,11 @@ def browser_session(request: Request) -> dict:
     """Returns the current browser authentication status."""
     accounts: AccountStore | None = request.app.state.accounts
     if accounts is None:
+        request.state.request_log_details = {"browser_session": "disabled"}
         return {"enabled": False}
-    return {"enabled": True, "account_id": accounts.session_owner(request.cookies.get(LOGIN_COOKIE))}
+    owner = accounts.session_owner(request.cookies.get(LOGIN_COOKIE))
+    request.state.request_log_details = {"browser_session": "active" if owner else "missing"}
+    return {"enabled": True, "account_id": owner}
 
 
 @router.get("/account")
