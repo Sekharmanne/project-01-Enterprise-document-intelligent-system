@@ -116,7 +116,7 @@ def account_settings(request: Request, response: Response, owner: User, settings
     return {
         "profile": profile,
         "account_label": profile["username"] if profile else (owner if settings.auth_mode == "jwt" else "Local workspace"),
-        "plan": None,
+        "plan": "Free" if profile else None,
         "providers": {"chat": settings.chat_provider, "analysis_and_compare": settings.llm_provider},
         "limits": {
             "requests_per_minute": settings.requests_per_minute,

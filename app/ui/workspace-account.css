@@ -121,6 +121,10 @@
 .workspace-settings-content form button { justify-self: start; margin-top: .2rem; }
 .workspace-settings-content [role="status"]:empty { display: none; }
 .workspace-settings-links { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .85rem; }
+.workspace-plan-card { padding: 1rem; border: 1px solid var(--line-strong); border-radius: .75rem; background: var(--bg-soft); }
+.workspace-plan-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.workspace-plan-heading strong { font-size: 1rem; }
+.workspace-plan-card p { margin-top: .5rem; }
 
 @media (max-width: 600px) {
   .workspace-settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

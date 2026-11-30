@@ -88,7 +88,7 @@ def test_account_settings_are_authenticated_and_theme_is_per_account(build_app):
         settings = response.json()
         assert settings == {
             "profile": {"username": "alice", "name": "Alice", "email": None, "theme": "dark"},
-            "account_label": "alice", "plan": None,
+            "account_label": "alice", "plan": "Free",
             "providers": {"chat": "groq", "analysis_and_compare": "groq"},
             "limits": {"requests_per_minute": 7, "requests_per_day": 40, "background_jobs": 1},
         }

@@ -34,6 +34,9 @@ function mountWorkspaceAccount(request, onInstructionsSaved) {
       setText('settings-name', profile?.name ?? 'Not provided');
       setText('settings-email', profile?.email ?? 'Not provided');
       setText('settings-plan', plan);
+      byId('settings-current-plan').hidden = !data.plan;
+      byId('settings-free-plan-details').hidden = data.plan !== 'Free';
+      setText('settings-plan-limits', `Up to ${limits.requests_per_minute} requests per minute and ${limits.requests_per_day} per UTC day.`);
       setText('settings-chat-provider', providers[data.providers.chat] ?? 'Unavailable');
       setText('settings-workflow-provider', providers[data.providers.analysis_and_compare] ?? 'Unavailable');
       setText('settings-minute-limit', limits.requests_per_minute);

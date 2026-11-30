@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css?v=chat-history-menu-1" />
-  <link rel="stylesheet" href="/static/workspace-account.css?v=1" />
+  <link rel="stylesheet" href="/static/workspace-account.css?v=free-plan-1" />
 </head>
 <body class="workspace-app">
   <header class="app-header">
@@ -320,7 +320,19 @@
         </section>
         <section data-settings-panel="plan" hidden>
           <h3 tabindex="-1">My plan</h3>
-          <p id="settings-plan"></p>
+          <div class="workspace-plan-card">
+            <div class="workspace-plan-heading">
+              <strong id="settings-plan"></strong>
+              <span id="settings-current-plan" class="mode-pill" hidden>Current plan</span>
+            </div>
+            <div id="settings-free-plan-details" hidden>
+              <p>Includes Document Chat, Analysis &amp; Summary, and Document Comparison.</p>
+              <p id="settings-plan-limits"></p>
+              <div class="workspace-settings-links">
+                <button class="button button-small button-secondary" type="button" data-settings-section="usage">View usage limits</button>
+              </div>
+            </div>
+          </div>
         </section>
         <section data-settings-panel="password" hidden>
           <h3 tabindex="-1">Password management</h3>
@@ -428,7 +440,7 @@
     <span id="processing-message"></span>
   </div>
 
-  <script src="/static/workspace-account.js?v=2"></script>
+  <script src="/static/workspace-account.js?v=free-plan-1"></script>
   <script src="/static/app.js?v=chat-history-menu-1"></script>
 </body>
 </html>
