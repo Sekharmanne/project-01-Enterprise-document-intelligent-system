@@ -66,7 +66,9 @@ def test_empty_results_and_small_talk_use_existing_answers(session):
         result = portal.chat(session_id, "owner", AskRequest(question=question))
         greeting = portal.chat(session_id, "owner", AskRequest(question="Hello"))
 
-    assert result.answer == "I don't know based on the uploaded documents."
+    assert result.answer == (
+        "I don't know based on the uploaded documents. Please check that you've selected the correct knowledge base."
+    )
     assert result.sources == []
     assert search.call_args_list == [call(session_id, "owner", question, k=4)]
     direct.assert_called_once_with("Hello")
@@ -89,6 +91,17 @@ def test_general_chat_stream_emits_answer_deltas_and_persists_result(session):
     assert [event["text"] for event in events if event["type"] == "delta"] == ["Hel", "lo!"]
     assert events[-1]["response"]["answer"] == "Hello!"
     assert portal.general_chat_history("owner", conversation_id)[-1]["content"] == "Hello!"
+
+
+def test_missing_context_stream_suggests_checking_the_selected_knowledge_base(session):
+    portal, session_id = session
+    portal.document_chat.models._model = RunnableLambda(lambda _: '{"intent":"document","answer":null}')
+    with patch.object(portal.index, "search", return_value=[]):
+        events = list(portal.chat_stream(session_id, "owner", AskRequest(question="What is the renewal period?")))
+
+    response = events[-1]["response"]
+    assert response["answer"].endswith("Please check that you've selected the correct knowledge base.")
+    assert response["sources"] == []
 
 
 def test_document_chat_stream_preserves_citations_for_preview(session):
@@ -265,7 +278,7 @@ def test_only_validated_source_ids_are_returned(session, source_ids, expected_pa
     with patch.object(portal.index, "search_locked", return_value=hits):
         response = portal.chat(session_id, "owner", AskRequest(question="When does the report say to renew?"))
     if expected_page is None:
-        assert response.answer == "I don't know based on the uploaded documents."
+        assert response.answer.endswith("Please check that you've selected the correct knowledge base.")
         assert response.sources == []
     else:
         assert response.answer == "30 days"

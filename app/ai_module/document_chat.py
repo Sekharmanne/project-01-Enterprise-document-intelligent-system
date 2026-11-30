@@ -18,7 +18,9 @@ from app.ai_module.prompt_manager import PromptManager
 from app.utils.custom_logger import LOGGER_NAME
 
 logger = get_logger(LOGGER_NAME)
-NO_DOCUMENT_EVIDENCE = "I don't know based on the uploaded documents."
+NO_DOCUMENT_EVIDENCE = (
+    "I don't know based on the uploaded documents. Please check that you've selected the correct knowledge base."
+)
 NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 GREETING = r"(?:hi+|hello+|hey+|hiya|yo|good (?:morning|afternoon|evening|night)|namaste|namaskar)"
@@ -94,10 +96,11 @@ class DocumentChatService:
     @staticmethod
     def is_unsupported_answer(answer: str) -> bool:
         """Checks whether the model returned the designated no-evidence answer."""
-        normalized = answer.strip().casefold().replace("\u2019", "'").rstrip(".")
+        normalized = answer.strip().casefold().replace("\u2019", "'").rstrip(".! ")
         return normalized in {
             "i don't know based on the documents",
             "i don't know based on the uploaded documents",
+            NO_DOCUMENT_EVIDENCE.casefold().rstrip("."),
         }
 
     def general_reply(self, question: str, history: list[dict], documents: list[str]) -> str | None:
