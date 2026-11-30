@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=chat-history-menu-1" />
+  <link rel="stylesheet" href="/static/styles.css?v=workspace-polish-1" />
   <link rel="stylesheet" href="/static/workspace-account.css?v=free-plan-1" />
 </head>
 <body class="workspace-app">
@@ -54,7 +54,10 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h11M16 4l3 3-3 3M16 17H5M8 14l-3 3 3 3"/></svg>
                   Compare
                 </button>
-                <button class="tab" data-tab="reports" data-title="My Reports" data-description="Find, review, and download previously generated reports." role="tab" aria-selected="false" aria-controls="reports">My Reports</button>
+                <button class="tab" data-tab="reports" data-title="My Reports" data-description="Find, review, and download previously generated reports." role="tab" aria-selected="false" aria-controls="reports">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 16v-3m3 3V8m3 8v-5"/></svg>
+                  My Reports
+                </button>
             </nav>
 
             <div class="workspace-sidebar-content">
@@ -176,7 +179,13 @@
         <section id="chat" class="panel active" role="tabpanel" aria-label="Document chat">
           <article class="chat-panel" aria-label="Chat with EDIS">
             <div class="chat-panel-head">
-                <div><span class="avatar avatar-ai" aria-hidden="true">E</span><strong>EDIS Assistant</strong></div>
+                <div class="chat-panel-identity">
+                  <span class="avatar avatar-ai" aria-hidden="true">E</span>
+                  <div class="chat-panel-title">
+                    <strong>EDIS Assistant</strong>
+                    <span id="chat-knowledge-base" class="chat-scope" role="status">General Chat</span>
+                  </div>
+                </div>
                 <button id="new-chat-btn" class="button button-small button-secondary" type="button" disabled>New Chat</button>
             </div>
             <div id="chat-history" class="chat-history" role="log" aria-label="Conversation" tabindex="0">
@@ -441,6 +450,6 @@
   </div>
 
   <script src="/static/workspace-account.js?v=free-plan-1"></script>
-  <script src="/static/app.js?v=chat-history-menu-1"></script>
+  <script src="/static/app.js?v=workspace-polish-1"></script>
 </body>
 </html>
