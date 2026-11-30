@@ -221,7 +221,7 @@ sidebarToggle.addEventListener('click', () => {
 });
 sidebarBackdrop.addEventListener('click', () => setSidebarCollapsed(true));
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]') &&
+  if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open], #conversation-menu:popover-open') &&
       mobileSidebarQuery.matches && !workspaceShell.classList.contains('sidebar-collapsed')) {
     setSidebarCollapsed(true);
   }
@@ -443,6 +443,7 @@ async function loadConversations() {
   const list = $('conversation-list');
   const pending = ++conversationListRequest;
   const requestedSession = activeSession;
+  closeConversationMenu();
   list.replaceChildren();
   show('conversation-list-status', 'Loading chats…');
   try {
@@ -461,15 +462,18 @@ async function loadConversations() {
       button.title = `${conversation.title} · ${conversation.message_count} messages`;
       if (conversation.conversation_id === conversationId) button.setAttribute('aria-current', 'true');
       button.addEventListener('click', () => openConversation(conversation.conversation_id));
-      const actions = resultNode('div', 'conversation-actions');
-      for (const [action, label] of [['rename', 'Rename'], ['delete', 'Delete']]) {
-        const option = resultNode('button', null, label);
-        option.type = 'button';
-        option.setAttribute('aria-label', `${label} chat: ${conversation.title}`);
-        option.addEventListener('click', () => openConversationAction(action, conversation, requestedSession));
-        actions.append(option);
-      }
-      item.append(button, actions);
+      const more = resultNode('button', 'conversation-more', '⋯');
+      more.type = 'button';
+      more.title = 'Chat options';
+      more.setAttribute('popovertarget', 'conversation-menu');
+      more.setAttribute('aria-label', `Options for chat: ${conversation.title}`);
+      more.setAttribute('aria-controls', 'conversation-menu');
+      more.setAttribute('aria-expanded', 'false');
+      more.addEventListener('click', event => {
+        event.preventDefault();
+        toggleConversationMenu(more, conversation, requestedSession);
+      });
+      item.append(button, more);
       list.append(item);
     }
   } catch (error) {
@@ -491,6 +495,46 @@ async function openConversation(id) {
   } catch (error) {
     chatStatus(`Could not open this conversation: ${error.message}`, true);
   }
+}
+const conversationMenu = $('conversation-menu');
+let conversationMenuTarget;
+function closeConversationMenu() {
+  if (conversationMenu.matches(':popover-open')) conversationMenu.hidePopover();
+}
+document.querySelector('.workspace-sidebar-scroll').addEventListener('scroll', closeConversationMenu);
+window.addEventListener('resize', closeConversationMenu);
+function toggleConversationMenu(button, conversation, sessionId) {
+  if (conversationMenu.matches(':popover-open')) {
+    const sameChat = conversationMenuTarget.button === button;
+    conversationMenu.hidePopover();
+    if (sameChat) return;
+  }
+  conversationMenuTarget?.button.setAttribute('aria-expanded', 'false');
+  conversationMenuTarget = { button, conversation, sessionId };
+  conversationMenu.showPopover({ source: button });
+  const anchor = button.getBoundingClientRect();
+  const popup = conversationMenu.getBoundingClientRect();
+  const fitsBeside = anchor.right + popup.width + 12 <= window.innerWidth;
+  const left = fitsBeside ? anchor.right + 4 : Math.min(anchor.right - popup.width, window.innerWidth - popup.width - 8);
+  const top = fitsBeside ? Math.min(anchor.top, window.innerHeight - popup.height - 8)
+    : anchor.bottom + popup.height + 8 <= window.innerHeight ? anchor.bottom + 4 : anchor.top - popup.height - 4;
+  conversationMenu.style.left = `${Math.max(8, left)}px`;
+  conversationMenu.style.top = `${Math.max(8, top)}px`;
+  button.setAttribute('aria-expanded', 'true');
+  conversationMenu.querySelector('button').focus({ preventScroll: true });
+}
+conversationMenu.addEventListener('toggle', () => {
+  if (conversationMenu.matches(':popover-open')) return;
+  conversationMenuTarget?.button.setAttribute('aria-expanded', 'false');
+  conversationMenuTarget = undefined;
+});
+for (const option of conversationMenu.querySelectorAll('button')) {
+  option.addEventListener('click', () => {
+    const { button, conversation, sessionId } = conversationMenuTarget;
+    conversationMenu.hidePopover();
+    button.focus();
+    openConversationAction(option.dataset.conversationAction, conversation, sessionId);
+  });
 }
 const conversationDialog = $('conversation-action-dialog');
 const conversationTitle = $('conversation-new-title');

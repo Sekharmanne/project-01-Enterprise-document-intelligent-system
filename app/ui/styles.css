@@ -293,9 +293,12 @@ textarea::placeholder { color: #657590; }
 .conversation-entry { align-items: center; }
 .conversation-entry button { min-width: 0; padding: .25rem; color: var(--muted-strong); border: 0; border-radius: .35rem; background: transparent; cursor: pointer; font-size: .72rem; }
 .conversation-open { flex: 1; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.conversation-actions { display: flex; gap: .12rem; flex: 0 0 auto; }
-.conversation-actions button { padding: .25rem .32rem; font-size: .64rem; }
-.conversation-actions button:hover { background: var(--surface-raised); }
+.conversation-entry .conversation-more { flex: 0 0 1.7rem; min-height: 1.65rem; padding: 0; font-size: 1.05rem; line-height: 1; }
+.conversation-more:is(:hover, [aria-expanded="true"]) { background: var(--surface-raised); }
+.conversation-menu { position: fixed; inset: auto; margin: 0; width: 8.25rem; padding: .3rem; border: 1px solid var(--line-strong); border-radius: .65rem; background: var(--surface-solid); box-shadow: var(--shadow-soft); }
+.conversation-menu button { display: block; width: 100%; padding: .4rem .55rem; color: var(--text); border: 0; border-radius: .35rem; background: transparent; text-align: left; font-size: .75rem; cursor: pointer; }
+.conversation-menu button:is(:hover, :focus-visible) { background: var(--surface-raised); }
+.conversation-menu button[data-conversation-action="delete"] { color: var(--danger); }
 .conversation-entry button:focus-visible { outline: 2px solid var(--blue-bright); outline-offset: 1px; }
 .conversation-entry button:hover { color: var(--text); }
 .conversation-entry button[aria-current="true"] { color: #a9bfff; font-weight: 650; }

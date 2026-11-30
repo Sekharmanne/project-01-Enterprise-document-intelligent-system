@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=chat-history-actions-1" />
+  <link rel="stylesheet" href="/static/styles.css?v=chat-history-menu-1" />
   <link rel="stylesheet" href="/static/workspace-account.css?v=1" />
 </head>
 <body class="workspace-app">
@@ -385,6 +385,11 @@
     </div>
   </dialog>
 
+  <div id="conversation-menu" class="conversation-menu" popover="auto" role="group" aria-label="Chat actions">
+    <button type="button" data-conversation-action="rename">Rename</button>
+    <button type="button" data-conversation-action="delete">Delete</button>
+  </div>
+
   <dialog id="conversation-action-dialog" class="conversation-action-dialog" aria-labelledby="conversation-action-title">
     <form id="conversation-action-form" method="dialog">
       <h2 id="conversation-action-title"></h2>
@@ -416,6 +421,6 @@
   </div>
 
   <script src="/static/workspace-account.js?v=2"></script>
-  <script src="/static/app.js?v=chat-history-actions-1"></script>
+  <script src="/static/app.js?v=chat-history-menu-1"></script>
 </body>
 </html>
