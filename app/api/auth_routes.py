@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
+from pydantic import BaseModel
 
+from app.config.config import Settings
+from app.security import current_user, get_settings
 from app.services.accounts import AccountStore, LOGIN_COOKIE, SESSION_SECONDS
 
 router = APIRouter(prefix="/api/auth", tags=["Local accounts"])
@@ -21,6 +24,12 @@ def get_accounts(request: Request) -> AccountStore:
 
 
 Accounts = Annotated[AccountStore, Depends(get_accounts)]
+User = Annotated[str, Depends(current_user)]
+Conf = Annotated[Settings, Depends(get_settings)]
+
+
+class ThemePreference(BaseModel):
+    theme: Literal["dark", "light", "system"]
 
 
 def login_response(request: Request, accounts: AccountStore, owner: str) -> Response:
@@ -92,3 +101,47 @@ def browser_session(request: Request) -> dict:
     if accounts is None:
         return {"enabled": False}
     return {"enabled": True, "account_id": accounts.session_owner(request.cookies.get(LOGIN_COOKIE))}
+
+
+@router.get("/account")
+def account_settings(request: Request, response: Response, owner: User, settings: Conf) -> dict:
+    accounts = request.app.state.accounts
+    profile = accounts.profile(owner) if accounts is not None else None
+    if accounts is not None and profile is None:
+        raise HTTPException(401, "Sign in to access your account.")
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "profile": profile,
+        "account_label": profile["username"] if profile else (owner if settings.auth_mode == "jwt" else "Local workspace"),
+        "plan": None,
+        "providers": {"chat": settings.chat_provider, "analysis_and_compare": settings.llm_provider},
+        "limits": {
+            "requests_per_minute": settings.requests_per_minute,
+            "requests_per_day": settings.requests_per_day,
+            "background_jobs": settings.max_background_jobs_per_user,
+        },
+    }
+
+
+@router.put("/account/theme", status_code=204)
+def save_theme(owner: User, accounts: Accounts, preference: ThemePreference) -> Response:
+    accounts.save_theme(owner, preference.theme)
+    return Response(status_code=204)
+
+
+@router.put("/account/password", status_code=204)
+def change_password(
+    request: Request, owner: User, accounts: Accounts,
+    current_password: Annotated[str, Form()], new_password: Annotated[str, Form()],
+) -> Response:
+    request.app.state.portal.request_limits.auth(request.client.host if request.client else "unknown")
+    if not 15 <= len(new_password) <= 128:
+        raise HTTPException(422, "Use a new password between 15 and 128 characters.")
+    if current_password == new_password:
+        raise HTTPException(422, "Choose a password different from your current password.")
+    token = request.cookies.get(LOGIN_COOKIE)
+    if not token or not 15 <= len(current_password) <= 128 or not accounts.change_password(
+        owner, token, current_password, new_password,
+    ):
+        raise HTTPException(400, "Could not verify your current password or session.")
+    return Response(status_code=204)

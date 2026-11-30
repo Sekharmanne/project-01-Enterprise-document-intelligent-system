@@ -37,6 +37,49 @@ def signup(client, username):
     return client.post("/api/auth/signup", data={"username": username, "password": PASSWORD, "name": username.title()})
 
 
+def test_account_settings_are_authenticated_and_theme_is_per_account(build_app):
+    app = build_app(requests_per_minute=7, requests_per_day=40, max_background_jobs_per_user=1)
+    with TestClient(app) as alice, TestClient(app) as bob:
+        assert alice.get("/api/auth/account").status_code == 401
+        assert alice.put("/api/auth/account/theme", json={"theme": "light"}).status_code == 401
+        assert signup(alice, "alice").status_code == 204
+        assert signup(bob, "bob").status_code == 204
+        response = alice.get("/api/auth/account")
+        assert response.headers["cache-control"] == "no-store"
+        settings = response.json()
+        assert settings == {
+            "profile": {"username": "alice", "name": "Alice", "email": None, "theme": "dark"},
+            "account_label": "alice", "plan": None,
+            "providers": {"chat": "groq", "analysis_and_compare": "groq"},
+            "limits": {"requests_per_minute": 7, "requests_per_day": 40, "background_jobs": 1},
+        }
+        assert alice.put("/api/auth/account/theme", json={"theme": "invalid"}).status_code == 422
+        assert alice.put("/api/auth/account/theme", json={"theme": "light"}).status_code == 204
+        assert bob.get("/api/auth/account").json()["profile"]["theme"] == "dark"
+        assert alice.post("/api/auth/logout").status_code == 204
+        assert alice.post("/api/auth/login", data={"username": "alice", "password": PASSWORD}).status_code == 204
+        assert alice.get("/api/auth/account").json()["profile"]["theme"] == "light"
+
+
+def test_password_change_requires_current_password_and_revokes_other_sessions(build_app):
+    app = build_app()
+    url = "/api/auth/account/password"
+    new_password = "different example passphrase"
+    credentials = {"username": "alice", "password": PASSWORD}
+    with TestClient(app) as alice, TestClient(app) as other:
+        assert signup(alice, "alice").status_code == 204
+        assert other.post("/api/auth/login", data=credentials).status_code == 204
+        assert alice.put(url, data={"current_password": "incorrect passphrase", "new_password": new_password}).status_code == 400
+        assert other.get("/api/auth/account").status_code == 200
+        valid = {"current_password": PASSWORD, "new_password": new_password}
+        assert alice.put(url, data=valid, headers={"Origin": "https://other.example"}).status_code == 403
+        assert alice.put(url, data=valid).status_code == 204
+        assert alice.get("/api/auth/account").status_code == 200
+        assert other.get("/api/auth/account").status_code == 401
+        assert other.post("/api/auth/login", data=credentials).status_code == 401
+        assert other.post("/api/auth/login", data={**credentials, "password": new_password}).status_code == 204
+
+
 def test_signup_requires_name_and_accepts_optional_email_and_preserves_existing_login(build_app, tmp_path):
     db_path = tmp_path / "accounts.sqlite3"
     salt = bytes(range(16))

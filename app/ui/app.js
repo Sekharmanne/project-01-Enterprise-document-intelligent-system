@@ -82,6 +82,13 @@ async function waitForJob(jobId) {
 }
 function show(id, value) { $(id).textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2); }
 function busy(id, state) { $(id).disabled = state; }
+const workspaceAccount = mountWorkspaceAccount(request, (workflow, instructions) => {
+  const editor = instructionEditors.find(item => item.workflow === workflow);
+  if (!editor.edited) {
+    editor.input.value = instructions;
+    if (instructions) $(`${editor.id}-panel`).open = true;
+  }
+});
 function processing(id, state, label = operationLabels[id]) {
   const button = $(id);
   button.setAttribute('aria-busy', String(state));
@@ -192,6 +199,7 @@ window.addEventListener('resize', () => {
   }
 });
 function setSidebarCollapsed(collapsed) {
+  workspaceAccount.closeMenu();
   workspaceShell.classList.toggle('sidebar-collapsed', collapsed);
   sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
   const label = collapsed
@@ -213,7 +221,8 @@ sidebarToggle.addEventListener('click', () => {
 });
 sidebarBackdrop.addEventListener('click', () => setSidebarCollapsed(true));
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && mobileSidebarQuery.matches && !workspaceShell.classList.contains('sidebar-collapsed')) {
+  if (event.key === 'Escape' && !event.defaultPrevented && !workspaceAccount.settingsOpen() &&
+      mobileSidebarQuery.matches && !workspaceShell.classList.contains('sidebar-collapsed')) {
     setSidebarCollapsed(true);
   }
 });
@@ -594,8 +603,8 @@ async function restoreSession() {
         return;
       }
       sessionKey = `edis.activeSession.${account.account_id}`;
-      $('sign-out').hidden = false;
     }
+    workspaceAccount.load();
     await loadKnowledgeBases();
     let sessionId;
     try { sessionId = sessionStorage.getItem(sessionKey); } catch {}
@@ -620,18 +629,6 @@ async function restoreSession() {
     setSourceButtons(false);
   }
 }
-$('sign-out').addEventListener('click', async () => {
-  busy('sign-out', true);
-  $('sign-out-error').hidden = true;
-  try {
-    await request('/api/auth/logout', { method: 'POST' });
-    window.location.replace('/login');
-  } catch (error) {
-    show('sign-out-error', `Could not sign out: ${error.message}`);
-    $('sign-out-error').hidden = false;
-    busy('sign-out', false);
-  }
-});
 window.addEventListener('pageshow', event => {
   if (event.persisted && accountEnabled) window.location.reload();
 });
@@ -1012,6 +1009,7 @@ const instructionEditors = ['analysis', 'compare'].map(workflow => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ instructions }),
       });
+      editor.edited = editor.input.value.trim() !== instructions;
       instructionStatus(editor, instructions ? 'Default saved.' : 'Default cleared.');
     } catch (error) {
       instructionStatus(editor, `Could not save default: ${error.message}`, true);

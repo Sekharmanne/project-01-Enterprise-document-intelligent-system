@@ -45,7 +45,8 @@ class AccountStore:
                     salt BLOB NOT NULL,
                     password_hash BLOB NOT NULL,
                     email TEXT,
-                    name TEXT
+                    name TEXT,
+                    theme TEXT NOT NULL DEFAULT 'dark'
                 )
             """)
             columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
@@ -53,6 +54,8 @@ class AccountStore:
                 db.execute("ALTER TABLE accounts ADD COLUMN email TEXT")
             if "name" not in columns:
                 db.execute("ALTER TABLE accounts ADD COLUMN name TEXT")
+            if "theme" not in columns:
+                db.execute("ALTER TABLE accounts ADD COLUMN theme TEXT NOT NULL DEFAULT 'dark'")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS login_sessions (
                     token_hash BLOB PRIMARY KEY NOT NULL,
@@ -82,6 +85,37 @@ class AccountStore:
             ).fetchone()
         owner, salt, expected = account if account else (None, bytes(16), bytes(32))
         return owner if secrets.compare_digest(_password_hash(password, salt), expected) else None
+
+    def profile(self, owner: str) -> dict | None:
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory = sqlite3.Row
+            profile = db.execute("SELECT username, name, email, theme FROM accounts WHERE id = ?", (owner,)).fetchone()
+            return dict(profile) if profile else None
+
+    def save_theme(self, owner: str, theme: str) -> None:
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE accounts SET theme = ? WHERE id = ?", (theme, owner))
+
+    def change_password(self, owner: str, token: str, current: str, new: str) -> bool:
+        with closing(sqlite3.connect(self.path)) as db:
+            account = db.execute("SELECT salt, password_hash FROM accounts WHERE id = ?", (owner,)).fetchone()
+            if not account or not secrets.compare_digest(_password_hash(current, account[0]), account[1]):
+                return False
+            salt = secrets.token_bytes(16)
+            password_hash = _password_hash(new, salt)
+            token_hash = _token_hash(token)
+            with db:
+                changed = db.execute(
+                    """UPDATE accounts SET salt = ?, password_hash = ?
+                       WHERE id = ? AND salt = ? AND password_hash = ? AND EXISTS (
+                           SELECT 1 FROM login_sessions WHERE token_hash = ? AND account_id = ? AND expires_at > ?
+                       )""",
+                    (salt, password_hash, owner, *account, token_hash, owner, int(time.time())),
+                )
+                if changed.rowcount != 1:
+                    return False
+                db.execute("DELETE FROM login_sessions WHERE account_id = ? AND token_hash != ?", (owner, token_hash))
+                return True
 
     def start_session(self, owner: str, previous_token: str | None) -> str:
         """Creates a new browser session and replaces any previous token."""

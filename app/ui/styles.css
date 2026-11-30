@@ -163,7 +163,6 @@ code { color: #b9ceff; font-family: ui-monospace, SFMono-Regular, Consolas, mono
 .app-header-link { color: var(--muted-strong); font-size: .78rem; font-weight: 600; }
 .app-header-link:hover { color: var(--text); }
 .app-header-actions .button { min-height: 2.25rem; padding: .55rem .8rem; font-size: .76rem; }
-.app-header-actions .account-error { max-width: 18rem; font-size: .7rem; }
 .workspace-app-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; overflow: hidden; }
 .app-shell { width: 100%; min-width: 0; min-height: 0; flex: 1 1 auto; display: flex; overflow: hidden; }
 .active-knowledge-base { display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .68rem; }
@@ -171,7 +170,9 @@ code { color: #b9ceff; font-family: ui-monospace, SFMono-Regular, Consolas, mono
 .mode-pill { padding: .28rem .65rem; border: 1px solid rgba(112, 143, 222, .22); border-radius: 2rem; color: #a9bfff; background: rgba(78, 124, 255, .08); font-size: .65rem; font-weight: 600; }
 .workspace-layout { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(16rem, var(--sidebar-width, 19rem)) 8px minmax(0, 1fr); align-items: stretch; overflow: hidden; transition: grid-template-columns .24s ease; }
 .workspace-layout.is-resizing { cursor: col-resize; user-select: none; transition: none; }
-.workspace-sidebar { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; border-right: 1px solid var(--line); background: rgba(7, 13, 29, .5); transition: transform .22s ease, opacity .18s ease, visibility .22s linear; }
+.workspace-sidebar { position: relative; z-index: 3; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: rgba(7, 13, 29, .5); transition: transform .22s ease, opacity .18s ease, visibility .22s linear; }
+.workspace-sidebar-scroll { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
+.sidebar-collapsed .workspace-sidebar-scroll { display: none; }
 .sidebar-resizer { position: relative; z-index: 2; min-width: 0; cursor: col-resize; touch-action: none; outline: none; }
 .sidebar-resizer::before { position: absolute; top: 50%; left: 50%; width: 2px; height: 2.5rem; border-radius: 2px; background: var(--line-strong); content: ""; transform: translate(-50%, -50%); transition: height .16s ease, background .16s ease, box-shadow .16s ease; }
 .sidebar-resizer:hover::before, .sidebar-resizer:focus-visible::before, .workspace-layout.is-resizing .sidebar-resizer::before { height: 3.5rem; background: var(--blue-bright); box-shadow: 0 0 12px rgba(107, 148, 255, .45); }
@@ -427,8 +428,7 @@ textarea::placeholder { color: #657590; }
 }
 
 @media (min-width: 761px) {
-  .app-shell.sidebar-collapsed .workspace-layout { grid-template-columns: minmax(0, 0fr) 0 minmax(0, 1fr); }
-  .app-shell.sidebar-collapsed .workspace-sidebar { overflow: hidden; border-right: 0; opacity: 0; visibility: hidden; pointer-events: none; }
+  .app-shell.sidebar-collapsed .workspace-layout { grid-template-columns: 3.75rem 0 minmax(0, 1fr); }
   .app-shell.sidebar-collapsed .sidebar-resizer { visibility: hidden; pointer-events: none; }
 }
 
@@ -441,7 +441,8 @@ textarea::placeholder { color: #657590; }
   .sidebar-resizer { display: none; }
   .workspace-sidebar { position: absolute; z-index: 60; top: 0; bottom: 0; left: 0; width: min(21rem, 88vw); max-width: calc(100vw - 3rem); border-right: 1px solid var(--line-strong); background: #0a1224; box-shadow: 1rem 0 2.5rem rgba(0, 0, 0, .35); transform: translateX(-105%); opacity: 0; visibility: hidden; }
   .app-shell:not(.sidebar-collapsed) .workspace-sidebar { transform: translateX(0); opacity: 1; visibility: visible; }
-  .app-shell.sidebar-collapsed .workspace-sidebar { display: flex; transform: translateX(-105%); opacity: 0; visibility: hidden; pointer-events: none; }
+  .app-shell.sidebar-collapsed .workspace-layout { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); }
+  .app-shell.sidebar-collapsed .workspace-sidebar { position: relative; inset: auto; width: auto; max-width: none; box-shadow: none; transform: none; opacity: 1; visibility: visible; }
   .sidebar-backdrop:not([hidden]) { position: absolute; z-index: 50; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: rgba(2, 6, 14, .62); animation: sidebar-backdrop-in .18s ease both; }
   .workspace-view-heading { min-height: 4rem; padding-inline: 1rem; }
   #chat.panel.active { padding-inline: 1rem; }
