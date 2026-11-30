@@ -153,7 +153,7 @@
                 <button type="button" data-account-section="general">Settings</button>
                 <button type="button" data-account-section="privacy">Security &amp; Privacy</button>
                 <button type="button" data-account-section="appearance">Appearance</button>
-                <a href="/docs">Help &amp; Support</a>
+                <button type="button" data-account-section="support">Help &amp; Support</button>
                 <div id="workspace-account-session-actions" class="workspace-account-session-actions" hidden>
                   <button id="sign-out" type="button">Sign Out</button>
                   <p id="sign-out-error" class="account-error" role="alert" hidden></p>
@@ -300,6 +300,7 @@
         <button type="button" data-settings-section="instructions">Default Custom Instructions</button>
         <button type="button" data-settings-section="privacy">Data and Privacy Controls</button>
         <button type="button" data-settings-section="usage">Usage and Request Limits</button>
+        <button type="button" data-settings-section="support">Help &amp; Support</button>
       </nav>
       <div class="workspace-settings-content">
         <section data-settings-panel="general">
@@ -380,6 +381,13 @@
             <div><dt>Requests per UTC day</dt><dd id="settings-day-limit"></dd></div>
             <div><dt>Concurrent background jobs</dt><dd id="settings-job-limit"></dd></div></dl>
           <p>These limits cover metered workspace operations. A usage history and remaining quota display are unavailable.</p>
+        </section>
+        <section data-settings-panel="support" hidden>
+          <h3 tabindex="-1">Help &amp; Support</h3>
+          <div class="workspace-settings-links">
+            <a class="button button-small button-secondary" href="/docs">EDIS Documentation</a>
+            <a class="button button-small button-secondary" href="https://sunnysavita10.github.io/">Sunny Savita</a>
+          </div>
         </section>
       </div>
     </div>
