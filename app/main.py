@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import uuid
 from contextlib import asynccontextmanager
+from html import escape, unescape
 from pathlib import Path
 from time import perf_counter
 
@@ -45,6 +46,23 @@ DOCS_ATTRIBUTES = {
     "td": ["align"],
     "th": ["align"],
 }
+
+
+def render_docs_toc(headings: list[dict], *, open_root: bool = False) -> str:
+    """Render README anchors with a disclosure for each nested group."""
+    if not headings:
+        return ""
+    items = []
+    for heading in headings:
+        anchor = escape(heading["id"], quote=True)
+        title = escape(unescape(heading["name"]), quote=False)
+        link = f'<a href="#{anchor}">{title}</a>'
+        children = heading["children"]
+        if children:
+            opened = " open" if open_root and len(headings) == 1 and heading["level"] == 1 else ""
+            link = f"<details{opened}><summary>{link}</summary>{render_docs_toc(children)}</details>"
+        items.append(f"<li>{link}</li>")
+    return "<ul>" + "".join(items) + "</ul>"
 
 
 def log_failure(event: str, message: str, error: Exception, status_code: int, **details) -> None:
@@ -151,15 +169,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             protocols={"http", "https", "mailto"},
             strip=True,
         )
-        sanitized_toc = bleach.clean(
-            renderer.toc,
-            tags=DOCS_TAGS,
-            attributes=DOCS_ATTRIBUTES,
-            protocols={"http", "https", "mailto"},
-            strip=True,
-        )
         template = (UI / "docs.html").read_text(encoding="utf-8")
-        page = template.replace("<!-- DOCUMENTATION_TOC -->", sanitized_toc)
+        page = template.replace("<!-- DOCUMENTATION_TOC -->", render_docs_toc(renderer.toc_tokens, open_root=True))
         page = page.replace("<!-- DOCUMENTATION_CONTENT -->", sanitized_content)
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
