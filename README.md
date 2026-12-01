@@ -214,15 +214,19 @@ flowchart TD
     Dataset["Load Dataset and review files"] --> Create["Name the knowledge base and choose Create"]
     Create --> Index["Parse, chunk, and embed documents"]
     Index --> Chroma[("Session-scoped Chroma index")]
+    Index --> FTS[("Session-scoped SQLite FTS5 index")]
 
     Ask["User question and conversation history"] --> Route{"Does the question need documents?"}
     Route -->|General chat| General["Generate an LLM reply without retrieval"]
     Route -->|Documents required| Ready{"Is a knowledge base available?"}
     Ready -->|No| Load["Ask the user to upload or load documents"]
     Ready -->|Yes| Rewrite["Rewrite a follow-up using document chat history"]
-    Rewrite --> Search["Embed the query and retrieve top-K chunks"]
+    Rewrite --> Search["Retrieve semantic and keyword candidates independently"]
     Chroma --> Search
-    Search --> RetryCheck{"Rewritten query returned zero hits?"}
+    FTS --> Search
+    Search --> Fusion["Fuse ranks and deduplicate by chunk ID"]
+    Fusion --> Rerank["Rerank candidates and select context"]
+    Rerank --> RetryCheck{"Rewritten query returned zero hits?"}
     RetryCheck -->|Yes| Retry["Search once with the original question"]
     RetryCheck -->|No| Evidence{"Chunks available?"}
     Retry --> Evidence
@@ -238,15 +242,29 @@ flowchart TD
 
 - **Routing.** Simple greetings receive a direct model reply. Other requests go through a validated intent router. If the route output is invalid, EDIS retries once and asks the user to rephrase if the retry fails.
 - **Follow-up query rewrite.** After “What was LIC's solvency ratio?”, the follow-up “And the previous year?” can become “What was LIC's solvency ratio in the previous financial year?” The graph searches with the rewritten query and gives the answer model the original question, recent document-chat history, and retrieved excerpts. With no document-chat history, the graph searches with the original question.
-- **Retrieval and citations.** The default search requests up to four chunks from the authenticated user's indexed session. The backend accepts citations only for source IDs included in the current model context. The UI shows the document, page, and excerpt.
+- **Retrieval and citations.** Chroma retrieves semantic matches while SQLite FTS5 uses BM25 to find keyword matches in the authenticated user's selected knowledge base. Reciprocal Rank Fusion combines both rankings and deduplicates by chunk ID. A cross-encoder scores the combined candidates and selects up to four chunks by default. The backend accepts citations only for source IDs included in the current model context. The UI shows the document, page, and excerpt.
 
-Source files include the [document chat graph](app/ai_module/document_chat_graph.py), [routing and answer validation](app/ai_module/document_chat.py), [Chroma retrieval](app/ai_module/retrieval.py), and [conversation orchestration](app/services/conversations.py).
+Source files include the [document chat graph](app/ai_module/document_chat_graph.py), [routing and answer validation](app/ai_module/document_chat.py), [hybrid retrieval](app/ai_module/retrieval.py), [BM25 and rank fusion](app/ai_module/lexical_index.py), [reranking](app/ai_module/reranking.py), and [conversation orchestration](app/services/conversations.py).
+
+### Configure hybrid retrieval
+
+| Environment variable | Default | What it controls |
+| --- | --- | --- |
+| `RETRIEVAL_DENSE_CANDIDATES` | `20` | Chroma candidate limit before filtering |
+| `RETRIEVAL_LEXICAL_CANDIDATES` | `20` | BM25 candidate limit |
+| `RETRIEVAL_MIN_SIMILARITY` | `0.35` | Minimum cosine similarity for the Chroma branch |
+| `RETRIEVAL_CONTEXT_SIZE` | `4` | Default context size. API clients can set `top_k` to request 1–12 chunks |
+| `RETRIEVAL_RERANKER` | `local` | Use `local`, `cohere`, or `none` to use the fused ranking directly |
+| `RETRIEVAL_RERANKER_MODEL` | Provider default | FastEmbed model ID for local reranking or a Cohere Rerank model ID |
+| `RETRIEVAL_RERANKER_MIN_SCORE` | `0.1` | Minimum active reranker score on its 0–1 scale. Tune for the selected model |
+
+The local MiniLM cross-encoder runs on CPU and caches its model under the configured storage root. Its first use can download model weights. If it fails, EDIS logs `reranker_unavailable`, uses the fused ranking, and retries the reranker on a later request. To opt into Cohere, set `RETRIEVAL_RERANKER=cohere` and supply `COHERE_API_KEY`. Cohere receives the query and candidate passages for scoring. [Cohere Rerank API](https://docs.cohere.com/v2/reference/rerank)
 
 ## Low-level design
 
 - FastAPI routes validate requests and deliver responses. `PortalService` coordinates Analysis and Compare result caching, model execution, and review creation. [API routes](app/api/routes.py) · [PortalService](app/services/document_workflows.py)
 - General and document chat serialize messages within each conversation. Different conversations can run concurrently. Document chat rechecks the knowledge-base manifest before saving a reply. [Conversation service](app/services/conversations.py)
-- Index writes coordinate per knowledge base. The manifest publishes a batch after Chroma writes and source-file writes succeed. Search filters on manifest hashes, and ingestion retries use stable chunk IDs. The locks are scoped to the running app process. [Index service](app/ai_module/retrieval.py) · [Session storage](app/services/session_storage.py)
+- Index writes coordinate per knowledge base. The manifest publishes a batch after Chroma, SQLite FTS5, and source-file writes succeed. Search checks ownership and limits both branches to the published document set. Existing knowledge bases build the keyword index on first search using saved chunks. The locks are scoped to the running app process. [Index service](app/ai_module/retrieval.py) · [Session storage](app/services/session_storage.py)
 
 ## Configure the language model
 
@@ -339,7 +357,7 @@ $env:LANGSMITH_TRACING_V2 = "false"
 | Analysis input | 15 MiB, 150 PDF pages, and 500,000 extracted characters per file |
 | Comparison input | 15 MiB, 100 PDF pages, and 500,000 extracted characters per file |
 | Background processing | Two active or waiting jobs per account |
-| Document chat retrieval | Minimum cosine similarity of `0.35`, with survivors reranked by similarity and query-term coverage |
+| Document chat retrieval | Up to 20 dense and 20 BM25 candidates, cross-encoder reranking, and four final chunks by default |
 | Model options | Temperature `0`, a 30-second timeout, and one SDK retry per model |
 
 Override the defaults using [.env.example](.env.example). The workspace queues dataset knowledge base creation, larger uploads, analyses, comparisons, and revisions. Direct Analysis and Compare API clients can submit `background=true` as a form field. A queued response returns `202 Accepted` with a `job_id` and a `Location` header. Poll `GET /api/jobs/{job_id}` with the same account to read the result and review ID. Job status lives in the serving process for up to 30 minutes after completion. Keep one app worker for this queue. Completed reports and quotas use persistent storage.

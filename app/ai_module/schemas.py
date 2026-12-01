@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 class AskRequest(BaseModel):
     """Validates incoming chat questions and conversation options."""
     question: str = Field(min_length=2, max_length=2000)
-    top_k: int = Field(default=4, ge=1, le=12)
+    top_k: int | None = Field(default=None, ge=1, le=12)
     conversation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 

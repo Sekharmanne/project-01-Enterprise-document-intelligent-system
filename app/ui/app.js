@@ -895,7 +895,7 @@ async function askQuestion() {
       ? `/api/sessions/${activeSession}/chat/stream`
       : '/api/chat/stream';
     let complete = false;
-    await streamRequest(url, { question, top_k: 4, conversation_id: conversationId }, event => {
+    await streamRequest(url, { question, conversation_id: conversationId }, event => {
       if (event.type === 'delta') {
         reply.querySelector('.typing-indicator')?.remove();
         let text = reply.querySelector('.chat-message-text');

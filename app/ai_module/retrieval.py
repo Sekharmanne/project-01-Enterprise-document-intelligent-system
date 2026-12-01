@@ -1,13 +1,14 @@
-"""Session-scoped Chroma vector indexing and search."""
+"""Session-scoped indexing and hybrid document retrieval."""
 from __future__ import annotations
 
 import hashlib
-import re
+import sqlite3
 from dataclasses import asdict, replace
 from datetime import datetime
 from math import isfinite
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 
 from cachetools import TTLCache
 from fastapi import HTTPException
@@ -24,14 +25,15 @@ from app.ai_module.document_ingestion import (
     chunk_pages,
     parse_bytes,
 )
+from app.ai_module.lexical_index import LexicalIndex, reciprocal_rank_fusion
+from app.ai_module.reranking import create_reranker
 from app.services.session_storage import IndexedDocument, SessionManifest, SessionStorage
 
 logger = get_logger(LOGGER_NAME)
 LOCAL_EMBEDDING_PROFILE = f"huggingface-local-fastembed:{LOCAL_EMBEDDING_MODEL}"
-LEXICAL_TERMS = re.compile(r"[^\W_]+", re.UNICODE)
 
 class IndexService:
-    """Owns vector-index operations, source preview, and ranked retrieval."""
+    """Owns knowledge-base indexes, source preview, and ranked retrieval."""
     def __init__(self, warehouse: SessionStorage, embedder: Embedder, settings: Settings):
         """Initializes IndexService and stores its dependencies, settings, and runtime state."""
         self.warehouse = warehouse
@@ -42,6 +44,8 @@ class IndexService:
         self._client_lock = Lock()
         self._search_cache = TTLCache(maxsize=128, ttl=300)
         self._search_cache_lock = Lock()
+        self.reranker = create_reranker(settings)
+        self._retry_reranker_at = 0.0
 
     def _check_index(self, manifest: SessionManifest) -> str:
         """Checks stored index backend and embedding profile against current settings."""
@@ -69,7 +73,7 @@ class IndexService:
     ) -> None:
         """Saves parsed document."""
         session_folder = self.warehouse.path(manifest["session_id"]) / "parsed"
-        name = f"{Path(document.filename).stem[:48]}_{digest[:16]}.json"
+        name = self._parsed_filename(document.filename, digest)
         self.warehouse.write_json(session_folder / name, {
             "session_id": manifest["session_id"],
             "filename": document.filename,
@@ -81,6 +85,58 @@ class IndexService:
             "pages": [asdict(page) for page in document.pages],
             "chunks": chunks,
         })
+
+    @staticmethod
+    def _parsed_filename(filename: str, digest: str) -> str:
+        return f"{Path(filename).stem[:48]}_{digest[:16]}.json"
+
+    def _indexed_chunks(self, manifest: SessionManifest, document: IndexedDocument) -> list[dict]:
+        """Read original chunks for backfill, with Chroma as a source for older indexes."""
+        sid, digest = manifest["session_id"], document["sha256"]
+        name = self._parsed_filename(document["name"], digest)
+        for directory in (self.warehouse.path(sid) / "parsed", self._legacy_parsed_folder(manifest)):
+            path = directory / name
+            if directory.is_symlink() or path.is_symlink():
+                continue
+            try:
+                stored = self.warehouse.read_json(path, fallback={})
+            except (OSError, ValueError):
+                continue
+            if not isinstance(stored, dict) or stored.get("session_id") != sid or stored.get("sha256") != digest:
+                continue
+            chunks = stored.get("chunks")
+            if isinstance(chunks, list) and len(chunks) == document["chunks"] and all(
+                isinstance(chunk, dict) and isinstance(chunk.get("text"), str)
+                and isinstance(chunk.get("page"), int) and isinstance(chunk.get("chunk_id"), str)
+                and chunk["chunk_id"].startswith(f"{digest}:") for chunk in chunks
+            ):
+                return chunks
+
+        from chromadb.errors import NotFoundError
+
+        try:
+            collection = self._client().get_collection(self._collection_name(sid), embedding_function=None)
+            result = collection.get(
+                where={"sha256": digest}, limit=document["chunks"], include=["documents", "metadatas"],
+            )
+        except NotFoundError:
+            return []
+        return [
+            {"chunk_id": chunk_id, "page": metadata["page"], "text": text}
+            for chunk_id, metadata, text in zip(result["ids"], result["metadatas"], result["documents"])
+        ]
+
+    def _sync_lexical(self, manifest: SessionManifest) -> LexicalIndex:
+        index = LexicalIndex(self.warehouse.path(manifest["session_id"]))
+        try:
+            index.sync(manifest["documents"], lambda document: self._indexed_chunks(manifest, document))
+        except (sqlite3.Error, OSError, ValueError) as error:
+            logger.error(
+                "lexical_index_sync_failed", message="Could not synchronize keyword search for this knowledge base.",
+                error_type=type(error).__name__,
+            )
+            raise HTTPException(503, "The keyword search index is unavailable. Please try again.") from error
+        return index
 
     def _client(self):
         """Creates and caches the persistent Chroma client."""
@@ -146,6 +202,8 @@ class IndexService:
                 raise HTTPException(status_code=404, detail="Document not found")
 
             self._invalidate_search_cache(sid, owner)
+            remaining = [item for item in manifest["documents"] if item["sha256"] != document_hash]
+            self._sync_lexical({**manifest, "documents": remaining})
             try:
                 collection = self._client().get_collection(
                     self._collection_name(sid), embedding_function=None,
@@ -157,17 +215,13 @@ class IndexService:
             source = self.warehouse.path(sid) / (
                 f"{document_hash}{Path(document['name']).suffix.lower()}"
             )
-            parsed = self.warehouse.path(sid) / "parsed" / (
-                f"{Path(document['name']).stem[:48]}_{document_hash[:16]}.json"
-            )
+            parsed = self.warehouse.path(sid) / "parsed" / self._parsed_filename(document["name"], document_hash)
             for path in (source, parsed):
                 if path.is_symlink():
                     raise HTTPException(status_code=500, detail="Stored document path is invalid.")
                 path.unlink(missing_ok=True)
 
-            manifest["documents"] = [
-                item for item in manifest["documents"] if item["sha256"] != document_hash
-            ]
+            manifest["documents"] = remaining
             manifest.pop("dataset_key", None)
             if not manifest["documents"]:
                 try:
@@ -192,7 +246,7 @@ class IndexService:
         if session_folder.is_symlink():
             raise HTTPException(status_code=500, detail="Stored document path is invalid.")
         suffix = Path(document["name"]).suffix.lower()
-        cache_name = f"{Path(document['name']).stem[:48]}_{document_hash[:16]}.json"
+        cache_name = self._parsed_filename(document["name"], document_hash)
         pages = self._cached_source_pages(sid, document_hash, session_folder / "parsed" / cache_name)
         if pages is None:
             legacy = self._legacy_parsed_folder(manifest)
@@ -324,12 +378,13 @@ class IndexService:
                 self.warehouse.write_bytes(folder / filename, document.content)
                 self._save_parsed_document(manifest, document, digest, chunks)
 
-            # Search only exposes hashes after the complete batch and source files are committed.
+            # Publish only after both indexes and the source files are ready.
             manifest["vector_backend"] = "chroma"
             manifest["embedding_profile"] = embedding_profile
             manifest["documents"].extend(new_documents)
             if dataset_key is not None:
                 manifest["dataset_key"] = dataset_key
+            self._sync_lexical(manifest)
             self.warehouse.save_manifest(manifest)
             logger.info(
                 "document_index_ready", message="The new documents are indexed and ready to search.",
@@ -367,10 +422,12 @@ class IndexService:
                 ],
             )
 
-    def search(self, sid: str, owner: str, question: str, k: int = 4) -> list[dict]:
+    def search(self, sid: str, owner: str, question: str, k: int | None = None) -> list[dict]:
         """Locks the session index and returns the best matching document passages."""
         with self.warehouse.index_locks.hold(sid):
-            return self.search_locked(sid, owner, question, k=k)
+            return self.search_locked(
+                sid, owner, question, k=k if k is not None else self.settings.retrieval_context_size,
+            )
 
     def _invalidate_search_cache(self, sid: str, owner: str) -> None:
         """Drop cached chunks before changing the index under its session lock."""
@@ -399,18 +456,51 @@ class IndexService:
             return [hit.copy() for hit in cached]
 
         logger.info(
-            "retrieval_cache_miss", message="No cached matches for this query. Embedding it and searching the knowledge base.",
+            "retrieval_cache_miss", message="Searching this knowledge base for semantic matches and exact terms.",
             top_k=k,
         )
-        hits = self._search_chroma(sid, manifest, question, k, self._embedder_for(profile))
-        with self._search_cache_lock:
-            self._search_cache[key] = tuple(hit.copy() for hit in hits)
+        dense = self._search_chroma(sid, manifest, question, self._embedder_for(profile))
+        lexical_index = self._sync_lexical(manifest)
+        lexical = lexical_index.search(question, self.settings.retrieval_lexical_candidates)
+        candidates = reciprocal_rank_fusion(dense, lexical)
+        ranked, rerank_status = self._rerank(question, candidates)
+        hits = [{**hit, "score": round(hit["score"], 6)} for hit in ranked[:k]]
+        logger.info(
+            "hybrid_retrieval_completed", message="Combined semantic and keyword matches and selected context for the answer.",
+            dense_matches=len(dense), keyword_matches=len(lexical), unique_candidates=len(candidates),
+            context_chunks=len(hits), reranker=self.settings.retrieval_reranker, rerank_status=rerank_status,
+        )
+        if rerank_status != "fallback":
+            with self._search_cache_lock:
+                self._search_cache[key] = tuple(hit.copy() for hit in hits)
         return hits
 
+    def _rerank(self, question: str, candidates: list[dict]) -> tuple[list[dict], str]:
+        if self.reranker is None or not candidates:
+            return candidates, "skipped"
+        if monotonic() < self._retry_reranker_at:
+            return candidates, "fallback"
+        try:
+            scores = self.reranker.score(question, [hit["text"] for hit in candidates])
+            if len(scores) != len(candidates) or any(not 0 <= score <= 1 for score in scores):
+                raise ValueError("The reranker returned invalid relevance scores")
+        except Exception as error:
+            self._retry_reranker_at = monotonic() + 60
+            logger.warning(
+                "reranker_unavailable", message="The reranker is unavailable. Using the combined search ranking.",
+                reranker=self.settings.retrieval_reranker, error_type=type(error).__name__,
+            )
+            return candidates, "fallback"
+        ranked = [
+            {**hit, "score": score} for hit, score in zip(candidates, scores)
+            if score >= self.settings.retrieval_reranker_min_score
+        ]
+        return sorted(ranked, key=lambda hit: hit["score"], reverse=True), "completed"
+
     def _search_chroma(
-        self, sid: str, manifest: SessionManifest, question: str, k: int, embedder: Embedder
+        self, sid: str, manifest: SessionManifest, question: str, embedder: Embedder
     ) -> list[dict]:
-        """Retrieves candidates, filters weak matches, and ranks by semantic and lexical overlap."""
+        """Retrieve semantic candidates in descending cosine similarity order."""
         from chromadb.errors import NotFoundError
 
         hashes = [document["sha256"] for document in manifest["documents"]]
@@ -420,7 +510,7 @@ class IndexService:
             )
             result = collection.query(
                 query_embeddings=[embedder.embed_query(question)],
-                n_results=k * self.settings.retrieval_candidate_multiplier,
+                n_results=self.settings.retrieval_dense_candidates,
                 where={"sha256": {"$in": hashes}},
                 include=["documents", "metadatas", "distances"],
             )
@@ -437,13 +527,4 @@ class IndexService:
                 result["documents"][0], result["distances"][0],
             )
         ]
-        terms = set(LEXICAL_TERMS.findall(question.casefold()))
-        candidates = [hit for hit in hits if isfinite(hit["score"]) and hit["score"] >= self.settings.retrieval_min_similarity]
-
-        def rank(hit: dict) -> float:
-            """Ranks a retrieved passage using semantic similarity and keyword overlap."""
-            overlap = terms.intersection(LEXICAL_TERMS.findall(hit["text"].casefold()))
-            return hit["score"] + 0.20 * len(overlap) / max(1, len(terms))
-
-        candidates.sort(key=rank, reverse=True)
-        return [{**hit, "score": round(hit["score"], 4)} for hit in candidates[:k]]
+        return [hit for hit in hits if isfinite(hit["score"]) and hit["score"] >= self.settings.retrieval_min_similarity]

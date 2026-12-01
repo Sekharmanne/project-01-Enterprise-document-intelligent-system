@@ -42,7 +42,7 @@ def test_document_chat_retries_empty_rewrite_and_saves_sources(session):
 
     with (
         patch.object(portal.document_chat, "rewrite_query", return_value=rewritten) as rewrite,
-        patch.object(portal.index, "_search_chroma", side_effect=[[], hits]) as search,
+        patch.object(portal.index, "search_locked", side_effect=[[], hits]) as search,
         patch.object(portal.document_chat, "answer", return_value=("See page 7.", hits)) as answer,
     ):
         response = portal.chat(
@@ -51,7 +51,7 @@ def test_document_chat_retries_empty_rewrite_and_saves_sources(session):
         )
 
     rewrite.assert_called_once_with(question, history)
-    assert [entry.args[2:4] for entry in search.call_args_list] == [(rewritten, 2), (question, 2)]
+    assert search.call_args_list == [call(session_id, "owner", rewritten, k=2), call(session_id, "owner", question, k=2)]
     answer.assert_called_once_with(question, hits, history)
     assert response.answer == "See page 7."
     assert response.sources[0].page == 7

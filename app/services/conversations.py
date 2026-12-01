@@ -227,7 +227,7 @@ class ConversationService:
                     "user": user,
                     "question": data.question,
                     "history": document_history,
-                    "top_k": data.top_k,
+                    "top_k": data.top_k if data.top_k is not None else self.settings.retrieval_context_size,
                 })
                 result = ChatResponse(
                     answer=state["answer"],
@@ -270,9 +270,10 @@ class ConversationService:
             else:
                 history = [turn for turn in conversation if turn.get("answer_kind") != "general"]
                 query = self.document_chat.rewrite_query(data.question, history)
-                hits = self.index.search(sid, user, query, k=data.top_k)
+                top_k = data.top_k if data.top_k is not None else self.settings.retrieval_context_size
+                hits = self.index.search(sid, user, query, k=top_k)
                 if not hits and query != data.question:
-                    hits = self.index.search(sid, user, data.question, k=data.top_k)
+                    hits = self.index.search(sid, user, data.question, k=top_k)
 
                 complete = None
                 for event in self.document_chat.answer_events(data.question, hits, history):
