@@ -25,6 +25,10 @@ def session(tmp_path):
 
 def test_document_chat_retries_empty_rewrite_and_saves_sources(session):
     portal, session_id = session
+    manifest = portal.warehouse.owned(session_id, "owner")
+    manifest["vector_backend"] = "chroma"
+    manifest["documents"] = [{"name": "kyc.pdf", "sha256": "a" * 64, "pages": 7, "chunks": 1}]
+    portal.warehouse.save_manifest(manifest)
     conversation_id = "a" * 32
     history = [{"role": "user", "content": "Tell me about KYC.", "conversation_id": conversation_id}]
     portal.warehouse.write_json(portal.warehouse.path(session_id) / "history.json", [

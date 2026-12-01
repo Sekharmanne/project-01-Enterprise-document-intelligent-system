@@ -5,8 +5,10 @@ from unittest.mock import patch
 import chromadb
 import pytest
 from chromadb.api.models.Collection import Collection
+from fastapi import HTTPException
 
 from app.ai_module.document_ingestion import Page, ParsedDocument
+from app.ai_module.schemas import AskRequest
 from app.config.config import Settings
 from app.services.document_workflows import PortalService
 
@@ -164,3 +166,47 @@ def test_retrieval_filters_weak_matches_and_reranks_candidates(index):
         hits = portal.index.search(sid, "owner", "Renewal submission deadline", k=2)
     assert [hit["chunk_id"] for hit in hits] == ["exact", "strong"]
     assert query.call_args.kwargs["n_results"] == 6
+
+
+def test_retrieval_cache_reuses_hits_and_invalidates_on_knowledge_base_changes(index):
+    portal, _, sid, _ = index
+    service = portal.index
+    first = ParsedDocument("first.txt", b"First policy", [Page(1, "First policy")])
+    second = ParsedDocument("second.txt", b"Second policy", [Page(1, "Second policy")])
+    other_id = portal.create_session("another-owner")["session_id"]
+    try:
+        service.add(sid, "owner", [first])
+        service.add(other_id, "another-owner", [second])
+        with patch.object(service, "_search_chroma", wraps=service._search_chroma) as search:
+            initial = service.search(sid, "owner", "Policy")
+            assert initial[0]["document"] == "first.txt"
+            initial[0]["document"] = "changed by caller"
+            assert service.search(sid, "owner", "Policy")[0]["document"] == "first.txt"
+            assert search.call_count == 1
+
+            with (
+                patch.object(portal.document_chat, "general_reply", return_value=None),
+                patch.object(portal.document_chat, "answer", side_effect=[("First reply", []), ("Second reply", [])]),
+            ):
+                first_reply = portal.chat(sid, "owner", AskRequest(question="Policy", conversation_id="a" * 32))
+                second_reply = portal.chat(sid, "owner", AskRequest(question="Policy", conversation_id="b" * 32))
+            assert (first_reply.answer, second_reply.answer) == ("First reply", "Second reply")
+            assert search.call_count == 1
+
+            with pytest.raises(HTTPException) as forbidden:
+                service.search(sid, "another-owner", "Policy")
+            assert forbidden.value.status_code == 404
+            assert search.call_count == 1
+            assert service.search(other_id, "another-owner", "Policy")[0]["document"] == "second.txt"
+            assert search.call_count == 2
+
+            service.add(sid, "owner", [second])
+            assert {hit["document"] for hit in service.search(sid, "owner", "Policy")} == {"first.txt", "second.txt"}
+            assert search.call_count == 3
+            service.delete_document(sid, "owner", sha256(second.content).hexdigest())
+            assert [hit["document"] for hit in service.search(sid, "owner", "Policy")] == ["first.txt"]
+            assert search.call_count == 4
+            assert service.search(other_id, "another-owner", "Policy")[0]["document"] == "second.txt"
+            assert search.call_count == 4
+    finally:
+        service.delete_session(other_id, "another-owner")

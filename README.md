@@ -200,7 +200,7 @@ Each publisher branch downloads source files into the `raw/` prefix and writes v
 | MCP Client / Server | ⏳ | Integration is pending. |
 | Human-in-the-Loop (HITL) | ✅ | **Approve** and **Request changes** options for Analysis and Compare, with saved review notes. |
 | Memory | ✅ | Separate histories for General Chat and Document Chat. Users can resume after a refresh in the same tab or start a **New Chat**. |
-| Caching | ✅ | An in-memory `cachetools` cache for Analysis and Compare results. |
+| Caching | ✅ | In-memory caches for Analysis and Compare results and Document Chat retrieval. |
 | LLM Gateway | ⏳ | Gateway options are documented below. The app currently calls providers directly. |
 | Async | ✅ | Upload, dataset loading, analysis, and comparison use async API routes. Blocking operations run in a thread pool. |
 
@@ -430,6 +430,8 @@ The following tables describe the broader evaluation plan for EDIS.
 ## Caching
 
 Analysis and Compare use a per-process `cachetools` cache. Successful results are scoped to the authenticated user and kept for up to one hour, with at most 100 entries shared across both workflows. A hit skips document parsing and model calls. Look for `cache_hit` or `cache_miss` in the application logs and, when enabled, in the LangSmith trace.
+
+Document Chat caches retrieved chunks for up to five minutes, with at most 128 entries per process. A hit reuses the chunks for the same account, knowledge base, search query, embedding profile, document set, and result limit. Index updates and deletions clear the affected knowledge base's entries. A hit saves the embedding and vector search, and the model still generates the reply using the current conversation. Look for `retrieval_cache_hit` and `retrieval_cache_miss` in the logs.
 
 The table outlines the local setup and options for distributed caching and monitoring.
 

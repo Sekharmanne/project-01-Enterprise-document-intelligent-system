@@ -9,6 +9,7 @@ from math import isfinite
 from pathlib import Path
 from threading import Lock
 
+from cachetools import TTLCache
 from fastapi import HTTPException
 from structlog import get_logger
 
@@ -39,6 +40,8 @@ class IndexService:
         self.settings = settings
         self._chroma = None
         self._client_lock = Lock()
+        self._search_cache = TTLCache(maxsize=128, ttl=300)
+        self._search_cache_lock = Lock()
 
     def _check_index(self, manifest: SessionManifest) -> str:
         """Checks stored index backend and embedding profile against current settings."""
@@ -121,6 +124,7 @@ class IndexService:
             from chromadb.errors import NotFoundError
 
             manifest = self.warehouse.owned(sid, owner)
+            self._invalidate_search_cache(sid, owner)
             try:
                 self._client().delete_collection(self._collection_name(sid))
             except NotFoundError:
@@ -141,6 +145,7 @@ class IndexService:
             if document is None:
                 raise HTTPException(status_code=404, detail="Document not found")
 
+            self._invalidate_search_cache(sid, owner)
             try:
                 collection = self._client().get_collection(
                     self._collection_name(sid), embedding_function=None,
@@ -312,6 +317,7 @@ class IndexService:
                 "document_index_write_started", message="Embeddings are ready. Saving documents and vectors to the search index.",
                 documents=len(new_documents), vectors=len(vectors),
             )
+            self._invalidate_search_cache(sid, owner)
             self._write_vectors(sid, new_chunks, vectors, reset=not manifest["documents"])
             for document, digest, chunks in parsed_files:
                 filename = f"{digest}{Path(document.filename).suffix.lower()}"
@@ -366,11 +372,40 @@ class IndexService:
         with self.warehouse.index_locks.hold(sid):
             return self.search_locked(sid, owner, question, k=k)
 
+    def _invalidate_search_cache(self, sid: str, owner: str) -> None:
+        """Drop cached chunks before changing the index under its session lock."""
+        with self._search_cache_lock:
+            keys = [key for key in self._search_cache if key[:2] == (owner, sid)]
+            for key in keys:
+                self._search_cache.pop(key, None)
+
     def search_locked(self, sid: str, owner: str, question: str, k: int) -> list[dict]:
         """Search while the caller holds this knowledge base's index lock."""
         manifest = self.warehouse.owned(sid, owner)
         profile = self._check_index(manifest)
-        return self._search_chroma(sid, manifest, question, k, self._embedder_for(profile))
+        if not manifest["documents"]:
+            return []
+        key = (
+            owner, sid, profile, hashlib.sha256(question.encode("utf-8")).digest(), k,
+            tuple((document["sha256"], document["name"]) for document in manifest["documents"]),
+        )
+        with self._search_cache_lock:
+            cached = self._search_cache.get(key)
+        if cached is not None:
+            logger.info(
+                "retrieval_cache_hit", message="Reused matching document chunks without embedding or searching again.",
+                top_k=k, matching_chunks=len(cached),
+            )
+            return [hit.copy() for hit in cached]
+
+        logger.info(
+            "retrieval_cache_miss", message="No cached matches for this query. Embedding it and searching the knowledge base.",
+            top_k=k,
+        )
+        hits = self._search_chroma(sid, manifest, question, k, self._embedder_for(profile))
+        with self._search_cache_lock:
+            self._search_cache[key] = tuple(hit.copy() for hit in hits)
+        return hits
 
     def _search_chroma(
         self, sid: str, manifest: SessionManifest, question: str, k: int, embedder: Embedder
@@ -379,8 +414,6 @@ class IndexService:
         from chromadb.errors import NotFoundError
 
         hashes = [document["sha256"] for document in manifest["documents"]]
-        if not hashes:
-            return []
         try:
             collection = self._client().get_collection(
                 self._collection_name(sid), embedding_function=None
